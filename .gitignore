@@ -1,0 +1,12 @@
+# Godot 4 auto-generated cache
+.godot/
+*.translation
+
+# Large local video recordings & temporary previews
+docs_et_references/*.mp4
+docs_et_references/*.mkv
+docs_et_references/latest_preview.png
+
+# OS files
+.DS_Store
+Thumbs.db
