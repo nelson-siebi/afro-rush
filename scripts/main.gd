@@ -2,6 +2,8 @@ extends Node3D
 
 const CarDatabase = preload("res://scripts/data/car_database.gd")
 const TrackDatabase = preload("res://scripts/data/track_database.gd")
+const CareerDatabase = preload("res://scripts/data/career_database.gd")
+const LuzorTheme = preload("res://scripts/ui/luzor_theme.gd")
 const HARBOR_HDRI := preload("res://assets/hdri/douala_harbor_2k.hdr")
 const SFX_PICKUP := preload("res://assets/audio/packs/ui_countdown/confirmation_002.ogg")
 const SFX_EXPLOSION := preload("res://assets/audio/packs/impacts/impactMetal_heavy_002.ogg")
@@ -10,6 +12,10 @@ const AMBIENCE_LOOP := preload("res://assets/audio/ambience/harbor_ambience.wav"
 
 var track: TrackBuilder
 var player: ArcadeCar
+var player2: ArcadeCar = null
+var human_players: Array[ArcadeCar] = []
+var split_hud_lbls: Array[Label] = []
+var split_standings_lbl: Label = null
 var rivals: Array[AICar] = []
 var hud: RaceHUD
 var countdown_sfx: AudioStreamPlayer
@@ -24,12 +30,36 @@ var final_lap_triggered: bool = false
 var race_elapsed_sec: float = 0.0
 var player_hits_landed: int = 0
 var race_is_finished: bool = false
+var ghost_car: Node3D = null
+var ghost_playback: Array = []
+var ghost_recording: Array = []
+var ghost_sample_timer: float = 0.0
 var frame_counter: int = 0
 var capture_preview_mode: bool = false
+var capture_shot_path: String = ""
+var capture_aerial_path: String = ""
+var aerial_cam: Camera3D = null
 
 
 func _ready() -> void:
-	capture_preview_mode = ("--capture-preview" in OS.get_cmdline_user_args()) or ("--capture-preview" in OS.get_cmdline_args())
+	var cli := OS.get_cmdline_args() + OS.get_cmdline_user_args()
+	capture_preview_mode = ("--capture-preview" in cli)
+	for i in range(cli.size() - 1):
+		if cli[i] == "--capture-shot" or cli[i] == "--capture-race":
+			capture_shot_path = cli[i + 1]
+		elif cli[i] == "--capture-aerial":
+			capture_aerial_path = cli[i + 1]
+		elif cli[i] == "--track":
+			GameState.selected_track_id = cli[i + 1]
+		elif cli[i] == "--time":
+			GameState.selected_time_of_day = cli[i + 1].to_upper()
+		elif cli[i] == "--mode":
+			var m_arg := cli[i + 1].to_upper()
+			GameState.game_mode = "SPLIT_SCREEN" if m_arg == "SPLIT" else m_arg
+		elif cli[i] == "--players":
+			GameState.local_player_count = clampi(int(cli[i + 1]), 1, 4)
+			if GameState.local_player_count >= 2:
+				GameState.game_mode = "SPLIT_SCREEN"
 	AudioUtils.setup_buses()
 	GameState.apply_audio_settings()
 	_setup_input_map()
@@ -55,6 +85,8 @@ func _ready() -> void:
 	track.name = "Track"
 	track.track_id = GameState.selected_track_id
 	track.time_of_day = GameState.selected_time_of_day
+	var is_custom_mode := (GameState.game_mode == "QUICK_RACE" or GameState.game_mode == "SPLIT_SCREEN")
+	track.enable_powerups = (GameState.game_mode != "TIME_TRIAL") and (GameState.custom_powerups_enabled if is_custom_mode else true)
 	add_child(track)
 
 	call_deferred("_spawn_racers")
@@ -72,17 +104,36 @@ func _physics_process(delta: float) -> void:
 	if player and track and track.path:
 		if player.race_started and not race_is_finished:
 			race_elapsed_sec += delta
+			if GameState.game_mode == "TIME_TRIAL":
+				_update_time_trial_ghost(delta)
 		_resolve_car_collisions()
 		_update_race_positions()
 		_update_homing_bolts(delta)
 		_update_shockwaves(delta)
 		_update_ai_tactical_weapons(delta)
 
-	if capture_preview_mode:
+	if capture_preview_mode or capture_shot_path != "" or capture_aerial_path != "":
 		frame_counter += 1
-		if frame_counter == 26:
+		if capture_aerial_path != "" and frame_counter == 10 and track and track.path:
+			if hud:
+				hud.visible = false
+			var curve := track.path.curve
+			var t0 := curve.sample_baked_with_rotation(TrackBuilder.START_LINE_OFFSET + 16.0, true)
+			var t1 := curve.sample_baked_with_rotation(TrackBuilder.START_LINE_OFFSET + 96.0, true)
+			var fwd := (t1.origin - t0.origin).normalized()
+			var right := fwd.cross(Vector3.UP).normalized()
+			aerial_cam = Camera3D.new()
+			aerial_cam.fov = 60.0
+			aerial_cam.far = 1800.0
+			add_child(aerial_cam)
+			# Dramatic scenic low helicopter view overlooking the track, arches, cranes/trees & skyline!
+			aerial_cam.global_position = t0.origin - fwd * 8.0 + right * 11.0 + Vector3(0.0, 11.5, 0.0)
+			aerial_cam.look_at(t1.origin + Vector3(0.0, 2.5, 0.0), Vector3.UP)
+			aerial_cam.current = true
+		if frame_counter == 30:
 			var img := get_viewport().get_texture().get_image()
-			img.save_png("E:/nouveau-projet-de-jeu/docs_et_references/latest_preview.png")
+			var out_p := capture_aerial_path if capture_aerial_path != "" else (capture_shot_path if capture_shot_path != "" else "E:/nouveau-projet-de-jeu/docs_et_references/latest_preview.png")
+			img.save_png(out_p)
 			print("PREVIEW_SAVED_OK")
 			get_tree().quit()
 
@@ -90,7 +141,10 @@ func _physics_process(delta: float) -> void:
 func _resolve_car_collisions() -> void:
 	if not player.race_started:
 		return
-	var cars: Array[Node3D] = [player]
+	var cars: Array[Node3D] = []
+	for hp in human_players:
+		if is_instance_valid(hp):
+			cars.append(hp)
 	for ai in rivals:
 		if is_instance_valid(ai):
 			cars.append(ai)
@@ -204,15 +258,37 @@ func _calc_race_progress(car: Node3D, curve: Curve3D, length: float) -> float:
 func _update_race_positions() -> void:
 	var curve := track.path.curve
 	var length := curve.get_baked_length()
-	var p_score := _calc_race_progress(player, curve, length)
-	var rank := 1
+	var racers: Array[Node3D] = []
+	for hp in human_players:
+		if is_instance_valid(hp):
+			racers.append(hp)
 	for ai in rivals:
 		if is_instance_valid(ai):
-			var a_score := _calc_race_progress(ai, curve, length)
-			if a_score > p_score:
-				rank += 1
-	player.race_position = rank
-	player.total_racers = rivals.size() + 1
+			racers.append(ai)
+
+	var scores: Array[float] = []
+	for r in racers:
+		scores.append(_calc_race_progress(r, curve, length))
+
+	var total_r := racers.size()
+	for idx in range(human_players.size()):
+		var hp := human_players[idx]
+		if not is_instance_valid(hp):
+			continue
+		var my_score := scores[idx]
+		var rk := 1
+		for k in range(total_r):
+			if k != idx and scores[k] > my_score:
+				rk += 1
+		hp.race_position = rk
+		hp.total_racers = total_r
+
+	if split_standings_lbl:
+		var lines: Array[String] = ["CLASSEMENT EN DIRECT\n"]
+		for idx in range(human_players.size()):
+			var hp := human_players[idx]
+			lines.append("J%d  •  POS %d/%d  •  TOUR %d/%d" % [idx + 1, hp.race_position, total_r, mini(hp.current_lap, hp.total_laps), hp.total_laps])
+		split_standings_lbl.text = "\n".join(lines)
 
 
 func _setup_input_map() -> void:
@@ -280,14 +356,23 @@ func _setup_environment() -> void:
 	sun.directional_shadow_max_distance = 155.0
 	sun.shadow_blur = 1.0
 	add_child(sun)
+	GameState.apply_graphics_to_env(env, sun)
 
 
 func _spawn_racers() -> void:
 	var eq_spec: Dictionary = GameState.get_equipped_car_spec()
 	var phys: Dictionary = CarDatabase.to_physics_params(eq_spec)
 
+	var is_custom_mode := (GameState.game_mode == "QUICK_RACE" or GameState.game_mode == "SPLIT_SCREEN")
+	var ai_spd_mult := GameState.get_ai_speed_multiplier() if is_custom_mode else 1.0
+	var race_laps := GameState.custom_laps if is_custom_mode else 3
+
 	player = ArcadeCar.new()
 	player.name = "PlayerCar"
+	player.player_index = 0
+	player.split_screen_mode = (GameState.game_mode == "SPLIT_SCREEN")
+	player.input_device = GameState.player_devices[0] if player.split_screen_mode else "AUTO"
+	player.total_laps = race_laps
 	player.track_curve = track.path.curve
 	player.track_ref = track
 	player.track_half_width = track.track_width * 0.5
@@ -300,54 +385,144 @@ func _spawn_racers() -> void:
 	player.headlights_enabled = (GameState.selected_time_of_day == "NIGHT")
 	add_child(player)
 	player.set_spawn_transform(track.spawn_transforms[0])
+	if not track.enable_powerups:
+		player.powerup_slots = ["", "", ""]
+		player.call("_update_bumper_hud")
 	player.shockwave_triggered.connect(_on_shockwave)
 	player.lightning_triggered.connect(_on_lightning)
 	player.mine_dropped.connect(_on_mine_dropped)
 	player.lap_changed.connect(_on_player_lap_changed)
 	player.race_finished.connect(_on_player_race_finished)
+	human_players = [player]
 
-	# 5 Competitive Afro Rush Rivals loaded from Modular GDD CarDatabase with distinct personalities!
-	var rival_ids: Array[String] = [
-		"kora_thunder_v8",
-		"neon_kaze_spectre",
-		"vantor_gt_s",
-		"baobab_coupe_rs",
-		"sahel_hatch_r",
-	]
-	var rival_personalities: Array[String] = [
-		"AGGRESSIVE",
-		"DEFENSIVE",
-		"CONSISTENT",
-		"AGGRESSIVE",
-		"DEFENSIVE",
-	]
-	var rival_lanes: Array[float] = [-3.4, 3.4, -3.4, 3.4, -3.4]
-	var rival_speeds: Array[float] = [28.8, 28.4, 28.0, 27.6, 27.2]
+	if GameState.game_mode == "TIME_TRIAL":
+		# Solo Time Trial: no weapons, no AI rivals, spawn previous Best Ghost Car!
+		player.powerup_slots = ["", "", ""]
+		player.call("_update_bumper_hud")
+		ghost_playback = GameState.load_ghost(GameState.selected_track_id)
+		if ghost_playback.size() >= 2:
+			_spawn_ghost_car(eq_spec)
+	elif GameState.game_mode == "CAREER" and bool(CareerDatabase.get_event(GameState.active_career_event_id).get("is_boss", false)):
+		# Dramatic 1v1 Regional Boss Duel!
+		var ev: Dictionary = CareerDatabase.get_event(GameState.active_career_event_id)
+		var b_spec: Dictionary = CarDatabase.get_car(str(ev.get("boss_car_id", "kora_thunder_v8")))
+		var boss := AICar.new()
+		boss.name = "RegionalBossCar"
+		boss.base_speed = float(ev.get("boss_speed", 29.8))
+		boss.paint_color = b_spec["color"]
+		boss.model_path = str(b_spec.get("model", "res://assets/car/sport_car.glb"))
+		boss.personality = "AGGRESSIVE"
+		boss.track_half_width = track.track_width * 0.5
+		add_child(boss)
+		boss.setup(track.path, track.spawn_transforms[1], 3.4, b_spec["color"], str(ev.get("boss_name", "BOSS")), player)
+		rivals.append(boss)
+	elif GameState.game_mode == "SPLIT_SCREEN":
+		# 2 to 4 Local Players Split-Screen (2P = Top/Bottom, 3P/4P = 2x2 Grid!) + Configurable AI Rivals!
+		var p_count := clampi(GameState.local_player_count, 2, 4)
+		var p_colors: Array[Color] = [
+			GameState.get_car_color(eq_spec["id"]),
+			Color(0.10, 0.80, 0.36),
+			Color(0.12, 0.44, 0.92),
+			Color(0.95, 0.68, 0.12),
+		]
+		for p_i in range(1, p_count):
+			var p_car := ArcadeCar.new()
+			p_car.name = "Player%dCar" % (p_i + 1)
+			p_car.player_index = p_i
+			p_car.split_screen_mode = true
+			p_car.input_device = GameState.player_devices[p_i] if p_i < GameState.player_devices.size() else "JOY%d" % p_i
+			p_car.total_laps = race_laps
+			p_car.track_curve = track.path.curve
+			p_car.track_ref = track
+			p_car.track_half_width = track.track_width * 0.5
+			p_car.paint_color = p_colors[p_i]
+			p_car.model_path = str(eq_spec.get("model", "res://assets/car/sport_car.glb"))
+			p_car.max_speed_ms = float(phys["max_speed_ms"])
+			p_car.engine_accel = float(phys["engine_accel"])
+			p_car.max_lateral_g = float(phys["max_lateral_g"])
+			p_car.damage_mult = float(phys["damage_mult"])
+			p_car.headlights_enabled = (GameState.selected_time_of_day == "NIGHT")
+			add_child(p_car)
+			p_car.set_spawn_transform(track.spawn_transforms[p_i])
+			if not track.enable_powerups:
+				p_car.powerup_slots = ["", "", ""]
+				p_car.call("_update_bumper_hud")
+			p_car.shockwave_triggered.connect(_on_shockwave)
+			p_car.lightning_triggered.connect(_on_lightning)
+			p_car.mine_dropped.connect(_on_mine_dropped)
+			p_car.race_finished.connect(_on_player_race_finished)
+			human_players.append(p_car)
+			if p_i == 1:
+				player2 = p_car
 
-	for i in range(5):
-		var spec: Dictionary = CarDatabase.get_car(rival_ids[i])
-		var ai := AICar.new()
-		ai.name = "RivalCar_%d" % i
-		ai.base_speed = rival_speeds[i]
-		ai.paint_color = spec["color"]
-		ai.model_path = str(spec.get("model", "res://assets/car/sport_car.glb"))
-		ai.personality = rival_personalities[i]
-		ai.track_half_width = track.track_width * 0.5
-		add_child(ai)
-		ai.setup(track.path, track.spawn_transforms[i + 1], rival_lanes[i], spec["color"], spec["name"], player)
-		rivals.append(ai)
+		var ss_ids: Array[String] = ["kora_thunder_v8", "neon_kaze_spectre", "vantor_gt_s", "baobab_coupe_rs"]
+		var ss_lanes: Array[float] = [-3.4, 3.4, -3.4, 3.4]
+		var ss_speeds: Array[float] = [28.6, 28.2, 27.8, 27.4]
+		var max_ai_slots := maxi(0, 6 - p_count)
+		var ss_ai_n := clampi(GameState.custom_ai_count, 0, max_ai_slots)
+		for i in range(ss_ai_n):
+			var spec: Dictionary = CarDatabase.get_car(ss_ids[i])
+			var ai := AICar.new()
+			ai.name = "RivalCar_%d" % i
+			ai.base_speed = ss_speeds[i] * ai_spd_mult
+			ai.paint_color = spec["color"]
+			ai.model_path = str(spec.get("model", "res://assets/car/sport_car.glb"))
+			ai.personality = "AGGRESSIVE" if i % 2 == 0 else "DEFENSIVE"
+			ai.track_half_width = track.track_width * 0.5
+			add_child(ai)
+			ai.setup(track.path, track.spawn_transforms[p_count + i], ss_lanes[i], spec["color"], spec["name"], player)
+			rivals.append(ai)
+		_setup_split_screen_viewports()
+	else:
+		# Competitive LUZOR Rivals (Configurable count & performance in Quick Race!)
+		var rival_ids: Array[String] = [
+			"kora_thunder_v8",
+			"neon_kaze_spectre",
+			"vantor_gt_s",
+			"baobab_coupe_rs",
+			"sahel_hatch_r",
+		]
+		var rival_personalities: Array[String] = [
+			"AGGRESSIVE",
+			"DEFENSIVE",
+			"CONSISTENT",
+			"AGGRESSIVE",
+			"DEFENSIVE",
+		]
+		var rival_lanes: Array[float] = [-3.4, 3.4, -3.4, 3.4, -3.4]
+		var rival_speeds: Array[float] = [28.8, 28.4, 28.0, 27.6, 27.2]
+		var ai_n := clampi(GameState.custom_ai_count, 0, 5) if is_custom_mode else 5
 
-	player.rival_refs = rivals
-	var all_racers: Array = [player]
+		for i in range(ai_n):
+			var spec: Dictionary = CarDatabase.get_car(rival_ids[i])
+			var ai := AICar.new()
+			ai.name = "RivalCar_%d" % i
+			ai.base_speed = rival_speeds[i] * ai_spd_mult
+			ai.paint_color = spec["color"]
+			ai.model_path = str(spec.get("model", "res://assets/car/sport_car.glb"))
+			ai.personality = rival_personalities[i]
+			ai.track_half_width = track.track_width * 0.5
+			add_child(ai)
+			ai.setup(track.path, track.spawn_transforms[i + 1], rival_lanes[i], spec["color"], spec["name"], player)
+			rivals.append(ai)
+
+	var all_racers: Array = []
+	for hp in human_players:
+		hp.rival_refs = rivals.duplicate()
+		all_racers.append(hp)
 	for ai in rivals:
 		all_racers.append(ai)
 	for ai in rivals:
 		ai.all_cars_ref = all_racers
 
 	hud = RaceHUD.new()
+	hud.layer = 5
 	add_child(hud)
-	hud.bind_mirror_and_minimap(get_world_3d(), player.mirror_camera, track.path.curve, player, rivals)
-	player.stats_updated.connect(hud.update_hud)
+	if GameState.game_mode == "SPLIT_SCREEN":
+		hud.set_split_screen_minimal(true)
+	else:
+		hud.bind_mirror_and_minimap(get_world_3d(), player.mirror_camera, track.path.curve, player, rivals)
+		player.stats_updated.connect(hud.update_hud)
 	hud.resume_requested.connect(_on_hud_resume)
 	hud.restart_requested.connect(_on_hud_restart)
 	hud.menu_requested.connect(_on_hud_menu)
@@ -371,6 +546,173 @@ func _on_hud_menu() -> void:
 	get_tree().change_scene_to_file("res://scenes/menu.tscn")
 
 
+func _setup_split_screen_viewports() -> void:
+	# Adaptive Split-Screen: 2P = Top/Bottom (2x1), 3P or 4P = 2x2 Grid, each with its own Rear-View Mirror!
+	var layer := CanvasLayer.new()
+	layer.layer = 1
+	add_child(layer)
+
+	var bg := ColorRect.new()
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	bg.color = Color(0.03, 0.04, 0.06, 1.0)
+	layer.add_child(bg)
+
+	var p_count := human_players.size()
+	var container: Control
+	if p_count <= 2:
+		var vb := VBoxContainer.new()
+		vb.set_anchors_preset(Control.PRESET_FULL_RECT)
+		vb.add_theme_constant_override("separation", 3)
+		container = vb
+	else:
+		var gr := GridContainer.new()
+		gr.columns = 2
+		gr.set_anchors_preset(Control.PRESET_FULL_RECT)
+		gr.add_theme_constant_override("h_separation", 3)
+		gr.add_theme_constant_override("v_separation", 3)
+		container = gr
+	layer.add_child(container)
+
+	split_hud_lbls.clear()
+	var compact := (p_count >= 3)
+	for p_idx in range(p_count):
+		var target_car: ArcadeCar = human_players[p_idx]
+		var svc := SubViewportContainer.new()
+		svc.stretch = true
+		svc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		svc.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		container.add_child(svc)
+
+		var sv := SubViewport.new()
+		sv.world_3d = get_world_3d()
+		sv.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+		svc.add_child(sv)
+
+		if target_car.camera.get_parent():
+			target_car.camera.reparent(sv, false)
+		else:
+			sv.add_child(target_car.camera)
+		target_car.camera.current = true
+
+		var pill := PanelContainer.new()
+		pill.offset_left = 12; pill.offset_top = 10
+		pill.add_theme_stylebox_override("panel", LuzorTheme.make_glass_panel(false, 0.64, 8, 8 if compact else 10))
+		svc.add_child(pill)
+
+		var tag := Label.new()
+		tag.add_theme_font_size_override("font_size", 10 if compact else 12)
+		tag.add_theme_color_override("font_color", Color(0.96, 0.98, 1.0))
+		pill.add_child(tag)
+		split_hud_lbls.append(tag)
+
+		# Individual Rear-View Mirror in Top-Right corner of EACH player's viewport!
+		if target_car.mirror_camera:
+			var m_w := 132 if compact else 196
+			var m_h := 42 if compact else 56
+			var m_frame := PanelContainer.new()
+			m_frame.anchor_left = 1.0; m_frame.anchor_right = 1.0
+			m_frame.anchor_top = 0.0; m_frame.anchor_bottom = 0.0
+			m_frame.offset_left = -(m_w + 12); m_frame.offset_right = -12
+			m_frame.offset_top = 10; m_frame.offset_bottom = 10 + m_h
+			m_frame.add_theme_stylebox_override("panel", LuzorTheme.make_glass_panel(false, 0.72, 6, 3))
+			svc.add_child(m_frame)
+
+			var m_svc := SubViewportContainer.new()
+			m_svc.stretch = true
+			m_svc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			m_svc.size_flags_vertical = Control.SIZE_EXPAND_FILL
+			m_frame.add_child(m_svc)
+
+			var m_sv := SubViewport.new()
+			m_sv.world_3d = get_world_3d()
+			m_sv.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+			m_svc.add_child(m_sv)
+
+			if target_car.mirror_camera.get_parent():
+				target_car.mirror_camera.reparent(m_sv, false)
+			else:
+				m_sv.add_child(target_car.mirror_camera)
+			target_car.mirror_camera.current = true
+
+			var m_lbl := Label.new()
+			m_lbl.text = "RÉTRO"
+			m_lbl.offset_left = 5; m_lbl.offset_top = 2
+			m_lbl.add_theme_font_size_override("font_size", 8 if compact else 9)
+			m_lbl.add_theme_color_override("font_color", Color(0.85, 0.90, 0.95, 0.72))
+			m_svc.add_child(m_lbl)
+
+		target_car.stats_updated.connect(_on_split_player_stats.bind(p_idx))
+
+	# In 3-Player mode, fill the 4th quadrant with a sleek live Race Standings card!
+	if p_count == 3:
+		var q4 := PanelContainer.new()
+		q4.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		q4.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		q4.add_theme_stylebox_override("panel", LuzorTheme.make_glass_panel(false, 0.85, 0, 28))
+		container.add_child(q4)
+		var cc := CenterContainer.new()
+		q4.add_child(cc)
+		split_standings_lbl = Label.new()
+		split_standings_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		split_standings_lbl.add_theme_font_size_override("font_size", 15)
+		split_standings_lbl.add_theme_color_override("font_color", LuzorTheme.COL_TEXT)
+		cc.add_child(split_standings_lbl)
+
+
+func _on_split_player_stats(spd: float, slots: Array[String], active_slot: int, _d: bool, lap: int, hp: float, _n: float, pos: int, tot: int, _w: bool, gear: String, _r: float, _sr: float, _nr: float, _lt: Node3D, _it: bool, p_idx: int) -> void:
+	if p_idx < split_hud_lbls.size() and split_hud_lbls[p_idx]:
+		var item := slots[active_slot] if active_slot < slots.size() and slots[active_slot] != "" else "VIDE"
+		var max_l := human_players[p_idx].total_laps if p_idx < human_players.size() else 3
+		if human_players.size() >= 3:
+			split_hud_lbls[p_idx].text = "J%d • %d/%d • T%d/%d • %d km/h • %d%%" % [p_idx + 1, pos, tot, mini(lap, max_l), max_l, int(round(spd)), int(round(hp))]
+		else:
+			split_hud_lbls[p_idx].text = "J%d  •  POS %d/%d  •  TOUR %d/%d  •  %d km/h (V%s)  •  VIE %d%%  •  [%s]" % [p_idx + 1, pos, tot, mini(lap, max_l), max_l, int(round(spd)), gear, int(round(hp)), item]
+
+
+func _spawn_ghost_car(eq_spec: Dictionary) -> void:
+	var mpath: String = str(eq_spec.get("model", "res://assets/car/sport_car.glb"))
+	var built := CarMeshFactory.build_car_visuals(Color(0.14, 0.92, 0.32), false, mpath)
+	ghost_car = built["root"]
+	ghost_car.name = "GhostCar"
+	var gmat := StandardMaterial3D.new()
+	gmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	gmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	gmat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	gmat.albedo_color = Color(0.14, 0.92, 0.32, 0.34)
+	_apply_ghost_material(ghost_car, gmat)
+	add_child(ghost_car)
+	ghost_car.global_transform = track.spawn_transforms[0]
+
+
+func _apply_ghost_material(node: Node, mat: Material) -> void:
+	if node is MeshInstance3D:
+		(node as MeshInstance3D).material_override = mat
+	for child in node.get_children():
+		_apply_ghost_material(child, mat)
+
+
+func _update_time_trial_ghost(delta: float) -> void:
+	ghost_sample_timer += delta
+	if ghost_sample_timer >= 0.10:
+		ghost_sample_timer = 0.0
+		var p := player.global_position
+		ghost_recording.append([snappedf(race_elapsed_sec, 0.01), snappedf(p.x, 0.05), snappedf(p.y, 0.05), snappedf(p.z, 0.05), snappedf(player.yaw_angle, 0.01)])
+
+	if ghost_car == null or ghost_playback.size() < 2:
+		return
+	var idx := 0
+	while idx < ghost_playback.size() - 2 and float(ghost_playback[idx + 1][0]) < race_elapsed_sec:
+		idx += 1
+	var s0: Array = ghost_playback[idx]
+	var s1: Array = ghost_playback[idx + 1]
+	var dt := maxf(0.001, float(s1[0]) - float(s0[0]))
+	var frac := clampf((race_elapsed_sec - float(s0[0])) / dt, 0.0, 1.0)
+	var p0 := Vector3(float(s0[1]), float(s0[2]), float(s0[3]))
+	var p1 := Vector3(float(s1[1]), float(s1[2]), float(s1[3]))
+	ghost_car.global_position = p0.lerp(p1, frac)
+	ghost_car.rotation = Vector3(0.0, lerp_angle(float(s0[4]), float(s1[4]), frac), 0.0)
+
+
 func _on_player_race_finished() -> void:
 	if race_is_finished:
 		return
@@ -382,8 +724,20 @@ func _on_player_race_finished() -> void:
 		player_hits_landed,
 		race_elapsed_sec
 	)
+	var career_res: Dictionary = {}
+	if GameState.game_mode == "TIME_TRIAL":
+		if bool(rewards.get("is_new_record", false)) or ghost_playback.is_empty():
+			GameState.save_ghost(GameState.selected_track_id, ghost_recording)
+			rewards["ghost_saved"] = true
+	elif GameState.game_mode == "CAREER" and GameState.active_career_event_id != "":
+		career_res = GameState.evaluate_career_event(
+			GameState.active_career_event_id,
+			player.race_position,
+			player_hits_landed,
+			player.total_drift_time
+		)
 	if hud:
-		hud.show_results(player.race_position, player.total_racers, race_elapsed_sec, rewards)
+		hud.show_results(player.race_position, player.total_racers, race_elapsed_sec, rewards, career_res)
 	get_tree().paused = true
 
 
@@ -411,7 +765,9 @@ func _run_blur_start_countdown() -> void:
 	countdown_sfx.pitch_scale = 1.45
 	countdown_sfx.play()
 
-	player.trigger_race_go()
+	for hp in human_players:
+		if is_instance_valid(hp):
+			hp.trigger_race_go()
 	for ai in rivals:
 		if is_instance_valid(ai):
 			ai.race_started = true
@@ -511,6 +867,8 @@ func _update_shockwaves(delta: float) -> void:
 		var hit_cars: Array = sw["hit_cars"]
 
 		var targets: Array[Node3D] = [player]
+		if is_instance_valid(player2):
+			targets.append(player2)
 		for ai in rivals:
 			if is_instance_valid(ai):
 				targets.append(ai)
@@ -527,6 +885,8 @@ func _update_shockwaves(delta: float) -> void:
 				var strength := lerpf(14.5, 7.5, clampf(dist / float(sw["max_radius"]), 0.0, 1.0))
 				if tgt == player:
 					player.take_damage(24.0)
+				elif tgt == player2:
+					player2.take_damage(24.0)
 				else:
 					var spin := 2.6 if push_dir.cross(-tgt.global_transform.basis.z).y >= 0.0 else -2.6
 					(tgt as AICar).take_weapon_hit(32.0, push_dir * strength + Vector3(0, 2.2, 0), spin, 1.15)
@@ -782,6 +1142,8 @@ func _update_homing_bolts(delta: float) -> void:
 		var hit_car: Node3D = null
 		if caster != player and is_instance_valid(player) and player.global_position.distance_to(node.global_position) < 2.35:
 			hit_car = player
+		elif caster != player2 and is_instance_valid(player2) and player2.global_position.distance_to(node.global_position) < 2.35:
+			hit_car = player2
 		else:
 			for ai in rivals:
 				if ai != caster and is_instance_valid(ai) and ai.global_position.distance_to(node.global_position) < 2.35:
@@ -793,6 +1155,10 @@ func _update_homing_bolts(delta: float) -> void:
 				player.take_damage(30.0)
 				var burst_col := Color(0.15, 1.0, 0.52) if player.shield_timer > 0.0 else Color(0.25, 0.88, 1.0)
 				_spawn_impact_burst(player.global_position + Vector3(0, 0.9, 0), burst_col, 48, 14.0)
+			elif hit_car == player2:
+				player2.take_damage(30.0)
+				var burst_col2 := Color(0.15, 1.0, 0.52) if player2.shield_timer > 0.0 else Color(0.25, 0.88, 1.0)
+				_spawn_impact_burst(player2.global_position + Vector3(0, 0.9, 0), burst_col2, 48, 14.0)
 			else:
 				var bolt_fwd := -node.global_transform.basis.z.normalized()
 				var spin := 2.6 if randf() > 0.5 else -2.6

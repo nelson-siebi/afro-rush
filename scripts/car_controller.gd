@@ -34,6 +34,8 @@ var track_ref: Node = null
 var track_half_width: float = 10.5
 var rival_refs: Array = []
 var race_started: bool = false
+var player_index: int = 0 # 0 = Player 1 (ZQSD / Joy 0), 1 = Player 2 (Arrows / Joy 1 in Split-Screen!)
+var split_screen_mode: bool = false
 var paint_color: Color = Color(0.86, 0.14, 0.16)
 var model_path: String = "res://assets/car/sport_car.glb"
 var damage_mult: float = 1.0
@@ -126,6 +128,8 @@ var health: float = 100.0
 var nitro_gauge: float = 55.0
 
 var current_lap: int = 1
+var total_laps: int = 3
+var input_device: String = "AUTO" # "AUTO", "KB1", "KB2", "JOY0", "JOY1", "JOY2", "JOY3"
 var last_checkpoint: int = 0
 var race_position: int = 6
 var total_racers: int = 6
@@ -295,67 +299,108 @@ func apply_collision_response(push_offset: Vector3, delta_vel: Vector3, yaw_vel_
 
 
 func _read_simultaneous_inputs() -> Dictionary:
-	# Poll BOTH physical scan codes (position on keyboard) AND logical keycodes + arrow keys!
-	# Works identically on AZERTY (ZQSD), QWERTY (WASD), and Arrow keys with zero conflicts!
-	var gas := (
-		Input.is_key_pressed(KEY_UP)
-		or Input.is_physical_key_pressed(KEY_W)
-		or Input.is_key_pressed(KEY_Z)
-		or Input.is_key_pressed(KEY_W)
-	)
-	var brk := (
-		Input.is_key_pressed(KEY_DOWN)
-		or Input.is_physical_key_pressed(KEY_S)
-		or Input.is_key_pressed(KEY_S)
-	)
-	var left := (
-		Input.is_key_pressed(KEY_LEFT)
-		or Input.is_physical_key_pressed(KEY_A)
-		or Input.is_key_pressed(KEY_Q)
-		or Input.is_key_pressed(KEY_A)
-	)
-	var right := (
-		Input.is_key_pressed(KEY_RIGHT)
-		or Input.is_physical_key_pressed(KEY_D)
-		or Input.is_key_pressed(KEY_D)
-	)
+	# Flexible per-player input routing: supports 1-4 players with ANY mix of Keyboards & Gamepads!
+	var dev := input_device
+	if dev == "AUTO" and split_screen_mode:
+		dev = GameState.player_devices[player_index] if player_index < GameState.player_devices.size() else "KB1"
 
-	var drift_key := Input.is_key_pressed(KEY_SPACE) or Input.is_key_pressed(KEY_CTRL) or (gas and brk and (left != right))
-	var fire_down := Input.is_key_pressed(KEY_E) or Input.is_key_pressed(KEY_F) or Input.is_key_pressed(KEY_ENTER) or Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
-	var rear_fire_down := Input.is_key_pressed(KEY_V)
-	var boost_down := Input.is_key_pressed(KEY_SHIFT) or Input.is_key_pressed(KEY_ALT)
-	var cycle_down := Input.is_key_pressed(KEY_TAB) or Input.is_key_pressed(KEY_C) or Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)
-	var discard_down := Input.is_key_pressed(KEY_X) or Input.is_key_pressed(KEY_BACKSPACE)
+	var use_kb := (dev == "AUTO" or dev == "KB1" or dev == "KB2")
+	var prefix := "p2_" if dev == "KB2" else "p1_"
+	var joy_id := -1
+	if dev == "AUTO":
+		joy_id = 0
+	elif dev.begins_with("JOY"):
+		joy_id = int(dev.substr(3))
+	var has_joy := (joy_id >= 0 and Input.get_connected_joypads().has(joy_id))
 
-	var s0 := Input.is_physical_key_pressed(KEY_1) or Input.is_key_pressed(KEY_KP_1) or Input.is_key_pressed(KEY_1)
-	var s1 := Input.is_physical_key_pressed(KEY_2) or Input.is_key_pressed(KEY_KP_2) or Input.is_key_pressed(KEY_2)
-	var s2 := Input.is_physical_key_pressed(KEY_3) or Input.is_key_pressed(KEY_KP_3) or Input.is_key_pressed(KEY_3)
+	var k_gas := false
+	var k_brk := false
+	var k_left := false
+	var k_right := false
+	var k_drift := false
+	var k_fire := false
+	var k_rear := false
+	var k_boost := false
+	var k_cycle := false
+	var k_disc := false
+
+	if use_kb:
+		k_gas = Input.is_key_pressed(GameState.get_key_binding(prefix + "gas"))
+		k_brk = Input.is_key_pressed(GameState.get_key_binding(prefix + "brake"))
+		k_left = Input.is_key_pressed(GameState.get_key_binding(prefix + "left"))
+		k_right = Input.is_key_pressed(GameState.get_key_binding(prefix + "right"))
+		k_drift = Input.is_key_pressed(GameState.get_key_binding(prefix + "drift"))
+		k_fire = Input.is_key_pressed(GameState.get_key_binding(prefix + "fire"))
+		k_rear = Input.is_key_pressed(GameState.get_key_binding(prefix + "rear_fire"))
+		k_boost = Input.is_key_pressed(GameState.get_key_binding(prefix + "boost"))
+		k_cycle = Input.is_key_pressed(GameState.get_key_binding(prefix + "cycle"))
+		k_disc = Input.is_key_pressed(GameState.get_key_binding(prefix + "discard"))
+
+	# In 1-Player AUTO mode, keep convenient Arrow/WASD/Mouse fallbacks so AZERTY, QWERTY & Arrows all work out of the box!
+	if dev == "AUTO" and not split_screen_mode:
+		k_gas = k_gas or Input.is_key_pressed(KEY_UP) or Input.is_physical_key_pressed(KEY_W) or Input.is_key_pressed(KEY_W)
+		k_brk = k_brk or Input.is_key_pressed(KEY_DOWN) or Input.is_physical_key_pressed(KEY_S)
+		k_left = k_left or Input.is_key_pressed(KEY_LEFT) or Input.is_physical_key_pressed(KEY_A) or Input.is_key_pressed(KEY_A)
+		k_right = k_right or Input.is_key_pressed(KEY_RIGHT) or Input.is_physical_key_pressed(KEY_D)
+		k_drift = k_drift or Input.is_key_pressed(KEY_CTRL)
+		k_fire = k_fire or Input.is_key_pressed(KEY_F) or Input.is_key_pressed(KEY_ENTER) or Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
+		k_boost = k_boost or Input.is_key_pressed(KEY_ALT)
+		k_cycle = k_cycle or Input.is_key_pressed(KEY_C) or Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)
+		k_disc = k_disc or Input.is_key_pressed(KEY_BACKSPACE)
+
+	# Analog Gamepad (Triggers RT/LT + Left Stick + Remappable Face/Shoulder Buttons!)
+	var gas_val := 1.0 if k_gas else 0.0
+	var brk_val := 1.0 if k_brk else 0.0
+	var steer_val := (1.0 if k_left else 0.0) - (1.0 if k_right else 0.0)
+	if has_joy:
+		var rt := Input.get_joy_axis(joy_id, JOY_AXIS_TRIGGER_RIGHT)
+		var lt := Input.get_joy_axis(joy_id, JOY_AXIS_TRIGGER_LEFT)
+		if rt > 0.08:
+			gas_val = maxf(gas_val, clampf(rt, 0.0, 1.0))
+		if lt > 0.08:
+			brk_val = maxf(brk_val, clampf(lt, 0.0, 1.0))
+		var lx := Input.get_joy_axis(joy_id, JOY_AXIS_LEFT_X)
+		if absf(lx) > 0.14:
+			steer_val = clampf(-lx, -1.0, 1.0)
+		k_drift = k_drift or Input.is_joy_button_pressed(joy_id, GameState.get_joy_binding("drift"))
+		k_fire = k_fire or Input.is_joy_button_pressed(joy_id, GameState.get_joy_binding("fire"))
+		k_rear = k_rear or Input.is_joy_button_pressed(joy_id, GameState.get_joy_binding("rear_fire"))
+		k_boost = k_boost or Input.is_joy_button_pressed(joy_id, GameState.get_joy_binding("boost"))
+		k_cycle = k_cycle or Input.is_joy_button_pressed(joy_id, GameState.get_joy_binding("cycle"))
+		k_disc = k_disc or Input.is_joy_button_pressed(joy_id, GameState.get_joy_binding("discard"))
+
+	var drift_key := k_drift or (gas_val > 0.5 and brk_val > 0.5 and absf(steer_val) > 0.2)
+
 	var slot_select := -1
-	if s0 and not prev_slot_keys[0]:
-		slot_select = 0
-	elif s1 and not prev_slot_keys[1]:
-		slot_select = 1
-	elif s2 and not prev_slot_keys[2]:
-		slot_select = 2
-	prev_slot_keys[0] = s0
-	prev_slot_keys[1] = s1
-	prev_slot_keys[2] = s2
+	if dev == "AUTO" or dev == "KB1":
+		var s0 := Input.is_physical_key_pressed(KEY_1) or Input.is_key_pressed(KEY_KP_1) or Input.is_key_pressed(KEY_1)
+		var s1 := Input.is_physical_key_pressed(KEY_2) or Input.is_key_pressed(KEY_KP_2) or Input.is_key_pressed(KEY_2)
+		var s2 := Input.is_physical_key_pressed(KEY_3) or Input.is_key_pressed(KEY_KP_3) or Input.is_key_pressed(KEY_3)
+		if s0 and not prev_slot_keys[0]:
+			slot_select = 0
+		elif s1 and not prev_slot_keys[1]:
+			slot_select = 1
+		elif s2 and not prev_slot_keys[2]:
+			slot_select = 2
+		prev_slot_keys[0] = s0
+		prev_slot_keys[1] = s1
+		prev_slot_keys[2] = s2
 
-	var fire_just := fire_down and not prev_fire_down
-	var rear_fire_just := rear_fire_down and not prev_rear_fire_down
-	var boost_just := boost_down and not prev_boost_down
-	var cycle_just := cycle_down and not prev_cycle_down
-	var discard_just := discard_down and not prev_discard_down
-	prev_fire_down = fire_down
-	prev_rear_fire_down = rear_fire_down
-	prev_boost_down = boost_down
-	prev_cycle_down = cycle_down
-	prev_discard_down = discard_down
+	var fire_just := k_fire and not prev_fire_down
+	var rear_fire_just := k_rear and not prev_rear_fire_down
+	var boost_just := k_boost and not prev_boost_down
+	var cycle_just := k_cycle and not prev_cycle_down
+	var discard_just := k_disc and not prev_discard_down
+	prev_fire_down = k_fire
+	prev_rear_fire_down = k_rear
+	prev_boost_down = k_boost
+	prev_cycle_down = k_cycle
+	prev_discard_down = k_disc
 
 	return {
-		"gas": 1.0 if gas else 0.0,
-		"brake": 1.0 if brk else 0.0,
-		"steer": (1.0 if left else 0.0) - (1.0 if right else 0.0),
+		"gas": gas_val,
+		"brake": brk_val,
+		"steer": steer_val,
 		"drift": drift_key,
 		"fire_just": fire_just,
 		"rear_fire_just": rear_fire_just,
@@ -1072,7 +1117,7 @@ func on_checkpoint_entered(idx: int, total_cp: int) -> void:
 		if idx == 0:
 			current_lap += 1
 			emit_signal("lap_changed", current_lap)
-			if current_lap > 3:
+			if current_lap > total_laps:
 				emit_signal("race_finished")
 
 

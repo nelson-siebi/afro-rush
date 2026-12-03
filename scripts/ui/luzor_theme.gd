@@ -1,13 +1,14 @@
 extends RefCounted
 class_name LuzorTheme
 
-# Reusable AAA Glassmorphism UI Kit for LUZOR (Nelsius Studio)
-const COL_BG_DARK := Color(0.04, 0.06, 0.11)
-const COL_CYAN := Color(0.16, 0.86, 1.0)
-const COL_ORANGE := Color(1.0, 0.46, 0.10)
-const COL_EMERALD := Color(0.12, 0.90, 0.50)
-const COL_GOLD := Color(1.0, 0.82, 0.18)
-const COL_MUTED := Color(0.68, 0.78, 0.88)
+# Impeccable AAA Smoked-Glassmorphism UI System for LUZOR (Nelsius Studio)
+# Pure monochrome frosted glass + crisp white typography + single LUZOR electric-green accent (#22E64A)
+const COL_TEXT := Color(0.96, 0.97, 0.99)
+const COL_MUTED := Color(0.62, 0.67, 0.74)
+const COL_SUBTLE := Color(0.45, 0.50, 0.58)
+const COL_ACCENT := Color(0.14, 0.90, 0.30) # Exact LUZOR Logo Electric Green
+const COL_GLASS_BG := Color(0.05, 0.07, 0.10, 0.44)
+const COL_GLASS_BORDER := Color(1.0, 1.0, 1.0, 0.14)
 
 
 static func make_frosted_backdrop() -> ColorRect:
@@ -20,15 +21,14 @@ shader_type canvas_item;
 uniform sampler2D screen_tex : hint_screen_texture, filter_linear_mipmap;
 uniform float blur_strength : hint_range(0.0, 1.0) = 1.0;
 void fragment() {
-	vec2 px = SCREEN_PIXEL_SIZE * 5.5 * blur_strength;
-	vec4 col = textureLod(screen_tex, SCREEN_UV, 2.8 * blur_strength) * 0.40;
-	col += textureLod(screen_tex, SCREEN_UV + vec2(px.x, 0.0), 2.2 * blur_strength) * 0.15;
-	col += textureLod(screen_tex, SCREEN_UV - vec2(px.x, 0.0), 2.2 * blur_strength) * 0.15;
-	col += textureLod(screen_tex, SCREEN_UV + vec2(0.0, px.y), 2.2 * blur_strength) * 0.15;
-	col += textureLod(screen_tex, SCREEN_UV - vec2(0.0, px.y), 2.2 * blur_strength) * 0.15;
-	float scan = 0.97 + 0.03 * sin(SCREEN_UV.y * 300.0);
-	vec3 tint = mix(col.rgb * 0.46, vec3(0.03, 0.07, 0.14), 0.52) * scan;
-	COLOR = vec4(tint, blur_strength);
+	vec2 px = SCREEN_PIXEL_SIZE * 7.0 * blur_strength;
+	vec4 col = textureLod(screen_tex, SCREEN_UV, 3.2 * blur_strength) * 0.36;
+	col += textureLod(screen_tex, SCREEN_UV + vec2(px.x, 0.0), 2.6 * blur_strength) * 0.16;
+	col += textureLod(screen_tex, SCREEN_UV - vec2(px.x, 0.0), 2.6 * blur_strength) * 0.16;
+	col += textureLod(screen_tex, SCREEN_UV + vec2(0.0, px.y), 2.6 * blur_strength) * 0.16;
+	col += textureLod(screen_tex, SCREEN_UV - vec2(0.0, px.y), 2.6 * blur_strength) * 0.16;
+	vec3 dark_glass = mix(col.rgb * 0.42, vec3(0.03, 0.04, 0.06), 0.56);
+	COLOR = vec4(dark_glass, blur_strength);
 }
 """
 	var mat := ShaderMaterial.new()
@@ -37,14 +37,18 @@ void fragment() {
 	return rect
 
 
-static func make_glass_panel(border_col: Color = COL_CYAN, bg_alpha: float = 0.62, radius: int = 16, pad: int = 20) -> StyleBoxFlat:
+static func make_glass_panel(highlighted: bool = false, bg_alpha: float = 0.50, radius: int = 12, pad: int = 24) -> StyleBoxFlat:
 	var st := StyleBoxFlat.new()
-	st.bg_color = Color(0.05, 0.08, 0.15, bg_alpha)
-	st.border_color = Color(border_col.r, border_col.g, border_col.b, 0.82)
-	st.set_border_width_all(2)
+	if highlighted:
+		st.bg_color = Color(0.11, 0.13, 0.17, clampf(bg_alpha + 0.18, 0.0, 0.88))
+		st.border_color = Color(1.0, 1.0, 1.0, 0.28)
+	else:
+		st.bg_color = Color(0.05, 0.06, 0.09, bg_alpha)
+		st.border_color = Color(1.0, 1.0, 1.0, 0.08)
+	st.set_border_width_all(1)
 	st.set_corner_radius_all(radius)
-	st.shadow_color = Color(border_col.r, border_col.g, border_col.b, 0.20)
-	st.shadow_size = 18
+	st.shadow_color = Color(0.0, 0.0, 0.0, 0.36)
+	st.shadow_size = 22
 	st.content_margin_left = pad
 	st.content_margin_right = pad
 	st.content_margin_top = pad - 4
@@ -52,35 +56,69 @@ static func make_glass_panel(border_col: Color = COL_CYAN, bg_alpha: float = 0.6
 	return st
 
 
-static func make_button(txt: String, accent: Color, min_sz: Vector2 = Vector2(240, 48), font_sz: int = 16) -> Button:
+static func make_primary_cta(txt: String, min_sz: Vector2 = Vector2(280, 52), font_sz: int = 15) -> Button:
+	# Clean AAA solid-white primary action button (dark text, zero colored borders!)
 	var btn := Button.new()
 	btn.text = txt
 	btn.custom_minimum_size = min_sz
 	btn.add_theme_font_size_override("font_size", font_sz)
-	btn.add_theme_color_override("font_color", Color.WHITE)
+	btn.add_theme_color_override("font_color", Color(0.04, 0.05, 0.07))
+	btn.add_theme_color_override("font_hover_color", Color(0.02, 0.03, 0.05))
+	btn.add_theme_color_override("font_pressed_color", Color(0.02, 0.03, 0.05))
 	var n := StyleBoxFlat.new()
-	n.bg_color = Color(accent.r * 0.22, accent.g * 0.22, accent.b * 0.22, 0.82)
-	n.border_color = Color(accent.r, accent.g, accent.b, 0.88)
-	n.set_border_width_all(2)
-	n.set_corner_radius_all(10)
-	n.shadow_color = Color(accent.r, accent.g, accent.b, 0.18)
-	n.shadow_size = 8
+	n.bg_color = Color(0.95, 0.96, 0.98, 0.98)
+	n.set_corner_radius_all(8)
 	var h := n.duplicate() as StyleBoxFlat
-	h.bg_color = Color(accent.r * 0.50, accent.g * 0.50, accent.b * 0.50, 0.94)
-	h.border_color = accent.lightened(0.25)
+	h.bg_color = Color(1.0, 1.0, 1.0, 1.0)
 	var p := n.duplicate() as StyleBoxFlat
-	p.bg_color = accent
+	p.bg_color = Color(0.82, 0.85, 0.90, 1.0)
 	btn.add_theme_stylebox_override("normal", n)
 	btn.add_theme_stylebox_override("hover", h)
 	btn.add_theme_stylebox_override("pressed", p)
 	return btn
 
 
+static func make_glass_button(txt: String, min_sz: Vector2 = Vector2(200, 44), font_sz: int = 13, active: bool = false) -> Button:
+	var btn := Button.new()
+	btn.text = txt
+	btn.custom_minimum_size = min_sz
+	btn.add_theme_font_size_override("font_size", font_sz)
+	set_glass_button_active(btn, active)
+	return btn
+
+
+static func set_glass_button_active(btn: Button, active: bool) -> void:
+	var n := StyleBoxFlat.new()
+	n.set_corner_radius_all(8)
+	n.set_border_width_all(1)
+	if active:
+		# Solid crisp white pill with dark text (zero AI colored borders!)
+		n.bg_color = Color(0.94, 0.96, 0.98, 0.96)
+		n.border_color = Color(1.0, 1.0, 1.0, 0.0)
+		btn.add_theme_color_override("font_color", Color(0.05, 0.06, 0.09))
+		btn.add_theme_color_override("font_hover_color", Color(0.03, 0.04, 0.06))
+		btn.add_theme_color_override("font_pressed_color", Color(0.03, 0.04, 0.06))
+	else:
+		n.bg_color = Color(1.0, 1.0, 1.0, 0.05)
+		n.border_color = Color(1.0, 1.0, 1.0, 0.09)
+		btn.add_theme_color_override("font_color", Color(0.84, 0.88, 0.93))
+		btn.add_theme_color_override("font_hover_color", Color.WHITE)
+		btn.add_theme_color_override("font_pressed_color", Color.WHITE)
+	var h := n.duplicate() as StyleBoxFlat
+	h.bg_color = Color(1.0, 1.0, 1.0, 1.0) if active else Color(1.0, 1.0, 1.0, 0.12)
+	h.border_color = Color(1.0, 1.0, 1.0, 0.0) if active else Color(1.0, 1.0, 1.0, 0.22)
+	var p := n.duplicate() as StyleBoxFlat
+	p.bg_color = Color(0.84, 0.87, 0.91, 1.0) if active else Color(1.0, 1.0, 1.0, 0.18)
+	btn.add_theme_stylebox_override("normal", n)
+	btn.add_theme_stylebox_override("hover", h)
+	btn.add_theme_stylebox_override("pressed", p)
+
+
 static func make_nav_tab(txt: String) -> Button:
 	var btn := Button.new()
 	btn.text = txt
-	btn.custom_minimum_size = Vector2(126, 40)
-	btn.add_theme_font_size_override("font_size", 14)
+	btn.custom_minimum_size = Vector2(118, 38)
+	btn.add_theme_font_size_override("font_size", 13)
 	set_nav_tab_active(btn, false)
 	return btn
 
@@ -89,47 +127,57 @@ static func set_nav_tab_active(btn: Button, active: bool) -> void:
 	var st := StyleBoxFlat.new()
 	st.set_corner_radius_all(8)
 	if active:
-		st.bg_color = Color(0.16, 0.86, 1.0, 0.24)
-		st.border_color = COL_CYAN
-		st.border_width_bottom = 3
+		st.bg_color = Color(1.0, 1.0, 1.0, 0.13)
 		btn.add_theme_color_override("font_color", Color.WHITE)
 	else:
-		st.bg_color = Color(0.08, 0.12, 0.20, 0.35)
-		st.border_color = Color(0.30, 0.45, 0.62, 0.30)
-		st.border_width_bottom = 1
+		st.bg_color = Color(0.0, 0.0, 0.0, 0.0)
 		btn.add_theme_color_override("font_color", COL_MUTED)
 	var h := st.duplicate() as StyleBoxFlat
-	h.bg_color = Color(0.16, 0.86, 1.0, 0.16)
+	h.bg_color = Color(1.0, 1.0, 1.0, 0.16) if active else Color(1.0, 1.0, 1.0, 0.06)
 	btn.add_theme_stylebox_override("normal", st)
 	btn.add_theme_stylebox_override("hover", h)
 	btn.add_theme_stylebox_override("pressed", st)
 
 
-static func make_slider(initial_val: float, accent: Color) -> HSlider:
+static func make_slider(initial_val: float) -> HSlider:
 	var sl := HSlider.new()
 	sl.min_value = 0.0
 	sl.max_value = 1.0
 	sl.step = 0.05
 	sl.value = initial_val
-	sl.custom_minimum_size = Vector2(260, 26)
+	sl.custom_minimum_size = Vector2(240, 24)
 	var rail := StyleBoxFlat.new()
-	rail.bg_color = Color(0.10, 0.16, 0.26, 0.88)
-	rail.set_corner_radius_all(5)
-	rail.content_margin_top = 5
-	rail.content_margin_bottom = 5
+	rail.bg_color = Color(1.0, 1.0, 1.0, 0.12)
+	rail.set_corner_radius_all(3)
+	rail.content_margin_top = 3
+	rail.content_margin_bottom = 3
 	var fill := StyleBoxFlat.new()
-	fill.bg_color = accent
-	fill.set_corner_radius_all(5)
-	fill.shadow_color = Color(accent.r, accent.g, accent.b, 0.50)
-	fill.shadow_size = 8
+	fill.bg_color = COL_ACCENT
+	fill.set_corner_radius_all(3)
 	sl.add_theme_stylebox_override("slider", rail)
 	sl.add_theme_stylebox_override("grabber_area", fill)
 	sl.add_theme_stylebox_override("grabber_area_highlight", fill)
 	return sl
 
 
-static func make_accent_line(col: Color = COL_CYAN) -> ColorRect:
+static func make_progress_bar(max_val: float = 10.0) -> ProgressBar:
+	var bar := ProgressBar.new()
+	bar.max_value = max_val
+	bar.show_percentage = false
+	bar.custom_minimum_size = Vector2(140, 6)
+	var bg := StyleBoxFlat.new()
+	bg.bg_color = Color(1.0, 1.0, 1.0, 0.10)
+	bg.set_corner_radius_all(3)
+	var fg := StyleBoxFlat.new()
+	fg.bg_color = Color(0.94, 0.96, 0.98)
+	fg.set_corner_radius_all(3)
+	bar.add_theme_stylebox_override("background", bg)
+	bar.add_theme_stylebox_override("fill", fg)
+	return bar
+
+
+static func make_hairline() -> ColorRect:
 	var r := ColorRect.new()
-	r.custom_minimum_size = Vector2(0, 2)
-	r.color = Color(col.r, col.g, col.b, 0.85)
+	r.custom_minimum_size = Vector2(0, 1)
+	r.color = Color(1.0, 1.0, 1.0, 0.10)
 	return r

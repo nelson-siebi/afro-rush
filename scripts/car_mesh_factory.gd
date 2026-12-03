@@ -33,9 +33,9 @@ static func build_car_visuals(paint_color: Color, is_player: bool = true, model_
 				if not meshes.is_empty():
 					var aabb := _compute_local_aabb(wrapper, meshes)
 					var sz := aabb.size
-					# Lay upright Z-up/Y-length exports flat onto their wheels first!
+					# Lay upright Z-up/Y-length exports flat onto their 4 wheels (right-side up!)
 					if sz.y > sz.x * 1.15 and sz.y > sz.z * 1.15:
-						model.rotation_degrees = Vector3(90.0, 0.0, 90.0) if sz.x < sz.z else Vector3(90.0, 0.0, 0.0)
+						model.rotation_degrees = Vector3(-90.0, 0.0, 90.0) if sz.x < sz.z else Vector3(90.0, 0.0, 0.0)
 						aabb = _compute_local_aabb(wrapper, meshes)
 						sz = aabb.size
 					# Align longest horizontal axis along -Z (forward)

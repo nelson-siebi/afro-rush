@@ -7,6 +7,7 @@ signal lap_completed(car: Node3D)
 @export var track_width: float = 21.0
 var track_id: String = "douala_port"
 var time_of_day: String = "DAY"
+var enable_powerups: bool = true
 var track_spec: Dictionary = {}
 
 var path: Path3D
@@ -56,7 +57,8 @@ func _ready() -> void:
 	_build_blur_corner_chevrons()
 	_build_floodlight_towers()
 	_build_checkpoints()
-	_build_powerup_rows()
+	if enable_powerups:
+		_build_powerup_rows()
 
 
 func _build_curve() -> void:
@@ -895,14 +897,15 @@ func _build_split_route_divider() -> void:
 		d += 6.5
 
 	# Place extra tactical Power-Up Pickups on the Right Fork (+6.2m) to reward taking the Bonus route!
-	var bonus_types := ["NITRO", "SHIELD", "SHOCKWAVE"]
-	for k in range(3):
-		var bd := lerpf(s0 + 18.0, s1 - 18.0, float(k) / 2.0)
-		var bxf := path.curve.sample_baked_with_rotation(bd)
-		var p_node: Area3D = POWERUP_SCRIPT.new()
-		p_node.powerup_type = bonus_types[k]
-		p_node.position = bxf.origin + bxf.basis * Vector3(6.2, 1.0, 0.0)
-		add_child(p_node)
+	if enable_powerups:
+		var bonus_types := ["NITRO", "SHIELD", "SHOCKWAVE"]
+		for k in range(3):
+			var bd := lerpf(s0 + 18.0, s1 - 18.0, float(k) / 2.0)
+			var bxf := path.curve.sample_baked_with_rotation(bd)
+			var p_node: Area3D = POWERUP_SCRIPT.new()
+			p_node.powerup_type = bonus_types[k]
+			p_node.position = bxf.origin + bxf.basis * Vector3(6.2, 1.0, 0.0)
+			add_child(p_node)
 
 
 func _build_blur_corner_chevrons() -> void:

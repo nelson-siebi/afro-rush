@@ -1,0 +1,103 @@
+extends RefCounted
+class_name CareerDatabase
+
+# Modular LUZOR Career Campaign (GDD §2.4 — Events by City + Regional Boss Duels)
+const EVENTS := [
+	{
+		"id": "douala_open",
+		"chapter": "CHAPITRE 1 • DOUALA",
+		"title": "Ouverture du Port",
+		"track_id": "douala_port",
+		"time_of_day": "DAY",
+		"is_boss": false,
+		"req_rank": 3,
+		"req_hits": 0,
+		"req_drift": 0.0,
+		"objective_text": "Terminer dans le Top 3",
+		"reward_coins": 1500,
+		"reward_fans": 200,
+	},
+	{
+		"id": "douala_night_combat",
+		"chapter": "CHAPITRE 1 • DOUALA",
+		"title": "Nuit sur le Wouri",
+		"track_id": "douala_port",
+		"time_of_day": "NIGHT",
+		"is_boss": false,
+		"req_rank": 2,
+		"req_hits": 2,
+		"req_drift": 0.0,
+		"objective_text": "Top 2 et réussir 2 touches d'armes",
+		"reward_coins": 2200,
+		"reward_fans": 350,
+	},
+	{
+		"id": "savane_sprint",
+		"chapter": "CHAPITRE 2 • SAVANE",
+		"title": "Rallye Latérite",
+		"track_id": "savane_nord",
+		"time_of_day": "DAY",
+		"is_boss": false,
+		"req_rank": 1,
+		"req_hits": 0,
+		"req_drift": 0.0,
+		"objective_text": "Remporter la 1re place",
+		"reward_coins": 3000,
+		"reward_fans": 450,
+	},
+	{
+		"id": "tokyo_midnight",
+		"chapter": "CHAPITRE 3 • TOKYO",
+		"title": "Expressway C1",
+		"track_id": "tokyo_neon",
+		"time_of_day": "NIGHT",
+		"is_boss": false,
+		"req_rank": 2,
+		"req_hits": 0,
+		"req_drift": 6.0,
+		"objective_text": "Top 2 et cumuler 6 s de drift",
+		"reward_coins": 4000,
+		"reward_fans": 600,
+	},
+	{
+		"id": "douala_boss",
+		"chapter": "DUEL BOSS • DOUALA",
+		"title": "Roi de Ndokoti (1v1)",
+		"track_id": "douala_port",
+		"time_of_day": "NIGHT",
+		"is_boss": true,
+		"boss_name": "BOSS • NDOKOTI KING",
+		"boss_car_id": "kora_thunder_v8",
+		"boss_speed": 29.8,
+		"req_rank": 1,
+		"req_hits": 0,
+		"req_drift": 0.0,
+		"objective_text": "Battre le Boss en duel 1v1",
+		"reward_coins": 6500,
+		"reward_fans": 1000,
+	},
+	{
+		"id": "tokyo_boss",
+		"chapter": "FINALE • MONDE",
+		"title": "Duel Spectre (1v1)",
+		"track_id": "tokyo_neon",
+		"time_of_day": "NIGHT",
+		"is_boss": true,
+		"boss_name": "BOSS • NEON SPECTRE",
+		"boss_car_id": "neon_kaze_spectre",
+		"boss_speed": 30.6,
+		"req_rank": 1,
+		"req_hits": 0,
+		"req_drift": 0.0,
+		"objective_text": "Battre le Champion Mondial en 1v1",
+		"reward_coins": 10000,
+		"reward_fans": 1500,
+	},
+]
+
+
+static func get_event(event_id: String) -> Dictionary:
+	for e in EVENTS:
+		if e["id"] == event_id:
+			return e
+	return EVENTS[0]

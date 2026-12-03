@@ -673,24 +673,35 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 
 
-func show_results(rank: int, total: int, time_sec: float, rewards: Dictionary) -> void:
+func show_results(rank: int, total: int, time_sec: float, rewards: Dictionary, career_res: Dictionary = {}) -> void:
 	if results_overlay == null:
 		return
-	var suffix := "er" if rank == 1 else "e"
-	res_rank_lbl.text = "%d%s / %d" % [rank, suffix, total]
+	if total <= 1:
+		res_rank_lbl.text = "CONTRE-LA-MONTRE"
+	else:
+		var suffix := "er" if rank == 1 else "e"
+		res_rank_lbl.text = "%d%s / %d" % [rank, suffix, total]
 	var mins := int(time_sec / 60.0)
 	var secs := fmod(time_sec, 60.0)
-	var rec_str := "  ★ NOUVEAU RECORD !" if bool(rewards.get("is_new_record", false)) else ""
+	var rec_str := "  •  NOUVEAU RECORD" if bool(rewards.get("is_new_record", false)) else ""
 	res_time_lbl.text = "Temps : %02d:%05.2f%s" % [mins, secs, rec_str]
 	res_rewards_lbl.text = "+%d XP   •   +%d PIÈCES   •   +%d FANS" % [
 		int(rewards.get("xp_earned", 0)),
 		int(rewards.get("coins_earned", 0)),
 		int(rewards.get("fans_earned", 0)),
 	]
+	var extra_lines: Array[String] = []
+	if not career_res.is_empty():
+		if bool(career_res.get("passed", false)):
+			var bonus_txt := " (+%d PIÈCES)" % int(career_res.get("bonus_coins", 0)) if bool(career_res.get("first_clear", false)) else ""
+			extra_lines.append("OBJECTIF CARRIÈRE RÉUSSI%s" % bonus_txt)
+		else:
+			extra_lines.append("OBJECTIF NON ATTEINT : %s" % str(career_res.get("objective_text", "")))
+	if bool(rewards.get("ghost_saved", false)):
+		extra_lines.append("FANTÔME RECORD SAUVEGARDÉ")
 	if bool(rewards.get("leveled_up", false)):
-		res_level_lbl.text = "🎉 PASSAGE AU NIVEAU %d (+500 PIÈCES BONUS) !" % int(rewards.get("new_level", 1))
-	else:
-		res_level_lbl.text = ""
+		extra_lines.append("PASSAGE AU NIVEAU %d (+500 PIÈCES)" % int(rewards.get("new_level", 1)))
+	res_level_lbl.text = "\n".join(extra_lines)
 	results_overlay.visible = true
 
 
@@ -820,3 +831,11 @@ func update_hud(
 
 	if minimap_drawer:
 		minimap_drawer.queue_redraw()
+
+
+func set_split_screen_minimal(minimal: bool) -> void:
+	for child in get_children():
+		if child is Control:
+			if child == countdown_label or child == pause_overlay or child == results_overlay:
+				continue
+			(child as Control).visible = not minimal

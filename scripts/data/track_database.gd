@@ -86,7 +86,7 @@ const TRACKS := [
 		"difficulty": "FACILE",
 		"theme": "SAVANNA",
 		"default_time": "DAY",
-		"hdri": "res://assets/hdri/savanna_sunset_2k.hdr",
+		"hdri": "res://assets/hdri/savane_sunset_2k.hdr",
 		"track_width": 23.0,
 		"laps": 3,
 		"ground_color": Color(0.66, 0.44, 0.24),
