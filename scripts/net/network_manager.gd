@@ -251,6 +251,13 @@ func _make_local_player_dict(slot_idx: int) -> Dictionary:
 	}
 
 
+func get_local_lan_ip() -> String:
+	for addr in IP.get_local_addresses():
+		if addr.begins_with("192.168.") or addr.begins_with("10.") or addr.begins_with("172."):
+			return addr
+	return "127.0.0.1"
+
+
 func _send_lan_beacon() -> void:
 	if _udp_broadcaster == null:
 		return
@@ -266,10 +273,17 @@ func _send_lan_beacon() -> void:
 		"state": "IN_RACE" if in_race else "LOBBY",
 	}
 	var bytes := JSON.stringify(payload).to_utf8_buffer()
-	_udp_broadcaster.set_dest_address("255.255.255.255", DISCOVERY_PORT)
-	_udp_broadcaster.put_packet(bytes)
-	_udp_broadcaster.set_dest_address("127.0.0.1", DISCOVERY_PORT)
-	_udp_broadcaster.put_packet(bytes)
+	var targets: Array[String] = ["255.255.255.255", "127.0.0.1"]
+	for addr in IP.get_local_addresses():
+		if addr.find(".") != -1 and not addr.begins_with("127.") and addr.find(":") == -1:
+			var octs := addr.split(".")
+			if octs.size() == 4:
+				var bcast := "%s.%s.%s.255" % [octs[0], octs[1], octs[2]]
+				if not (bcast in targets):
+					targets.append(bcast)
+	for dst in targets:
+		_udp_broadcaster.set_dest_address(dst, DISCOVERY_PORT)
+		_udp_broadcaster.put_packet(bytes)
 
 
 func _reassign_slots() -> void:

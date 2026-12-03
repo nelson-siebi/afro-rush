@@ -339,10 +339,13 @@ func _unhandled_input(event: InputEvent) -> void:
 	# Active Key / Gamepad Remapping Capture!
 	if waiting_remap_action != "":
 		if remap_target_mode == "JOY" and event is InputEventJoypadButton and event.pressed:
-			GameState.set_joy_binding(waiting_remap_action, (event as InputEventJoypadButton).button_index)
+			var b_idx := (event as InputEventJoypadButton).button_index
+			GameState.set_joy_binding(waiting_remap_action, b_idx)
 			waiting_remap_action = ""
 			_play_ui_sfx(SFX_CONFIRM)
 			_refresh_remap_ui()
+			if remap_help_lbl:
+				remap_help_lbl.text = "ENREGISTRÉ ! Bouton manette assigné : %s" % _joy_btn_name(b_idx)
 			get_viewport().set_input_as_handled()
 			return
 		elif remap_target_mode != "JOY" and event is InputEventKey and event.pressed and not event.echo:
@@ -352,6 +355,8 @@ func _unhandled_input(event: InputEvent) -> void:
 				_play_ui_sfx(SFX_CONFIRM)
 			waiting_remap_action = ""
 			_refresh_remap_ui()
+			if remap_help_lbl and kc != KEY_ESCAPE:
+				remap_help_lbl.text = "ENREGISTRÉ ! Touche clavier assignée : %s" % OS.get_keycode_string(kc)
 			get_viewport().set_input_as_handled()
 			return
 
@@ -1390,7 +1395,7 @@ func _build_page_settings() -> Control:
 	rst_b.pressed.connect(_on_reset_controls)
 	top_bar.add_child(rst_b)
 
-	var back_c := LuzorTheme.make_primary_cta("RETOUR", Vector2(115, 36), 12)
+	var back_c := LuzorTheme.make_primary_cta("ENREGISTRER & RETOUR", Vector2(185, 36), 11)
 	back_c.pressed.connect(_on_close_controls_remap)
 	top_bar.add_child(back_c)
 
@@ -1594,7 +1599,7 @@ func _refresh_home_summary() -> void:
 	var t_spec: Dictionary = TrackDatabase.get_track(GameState.selected_track_id)
 	var tod := "NUIT NÉON" if GameState.selected_time_of_day == "NIGHT" else "JOUR"
 	home_car_lbl.text = "%s  —  CLASSE %s" % [str(c_spec["name"]).to_upper(), c_spec["car_class"]]
-	home_track_lbl.text = "%s  •  %s  •  %d TOURS" % [str(t_spec["name"]).to_upper(), tod, int(t_spec["laps"])]
+	home_track_lbl.text = "%s  •  %s  •  %s" % [str(t_spec["name"]).to_upper(), tod, GameState.get_active_controls_summary()]
 
 
 func _refresh_career_page() -> void:
@@ -1902,12 +1907,14 @@ func _on_open_controls_remap() -> void:
 
 
 func _on_close_controls_remap() -> void:
-	_play_ui_sfx(SFX_CLICK)
+	_play_ui_sfx(SFX_CONFIRM)
+	GameState.save_profile()
 	waiting_remap_action = ""
 	if controls_subpanel:
 		controls_subpanel.visible = false
 	if settings_main_cols:
 		settings_main_cols.visible = true
+	_refresh_home_summary()
 
 
 func _on_select_remap_mode(mode_id: String) -> void:
@@ -2046,9 +2053,12 @@ func _on_select_setup_mode(m_code: String) -> void:
 
 
 func _on_cycle_player_device(p_idx: int) -> void:
-	_play_ui_sfx(SFX_CLICK)
+	_play_ui_sfx(SFX_CONFIRM)
 	GameState.cycle_player_device(p_idx)
 	_refresh_race_setup_page()
+	_refresh_home_summary()
+	if setup_pad_status_lbl:
+		setup_pad_status_lbl.text = "ENREGISTRÉ ! Joueur %d utilise maintenant : %s  •  Cliquez sur LANCER LA COURSE pour jouer." % [p_idx + 1, GameState.device_display_name(GameState.player_devices[p_idx])]
 
 
 func _on_cycle_player_car(p_idx: int) -> void:
@@ -2429,7 +2439,7 @@ func _on_lan_host_pressed() -> void:
 	_play_ui_sfx(SFX_CONFIRM)
 	if NetworkManager.host_lan_game():
 		if lan_status_lbl:
-			lan_status_lbl.text = "Salon ouvert — visible automatiquement par les autres PC du réseau"
+			lan_status_lbl.text = "Salon actif (%s) — Visible automatiquement par les autres PC • Contrôles : %s" % [NetworkManager.get_local_lan_ip(), GameState.get_active_controls_summary()]
 		_refresh_lan_page()
 
 

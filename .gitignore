@@ -17,6 +17,9 @@ assets/car/gt_supercar_proto.glb.import
 assets/environment/props/jacaranda_tree/
 assets/environment/props/island_tree_01/
 
+# Exported binaries
+build/
+
 # OS files
 .DS_Store
 Thumbs.db

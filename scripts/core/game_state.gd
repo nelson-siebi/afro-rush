@@ -383,6 +383,9 @@ func save_profile() -> void:
 		"custom_ai_difficulty": custom_ai_difficulty,
 		"custom_powerups_enabled": custom_powerups_enabled,
 		"custom_laps": custom_laps,
+		"local_player_count": local_player_count,
+		"player_devices": player_devices,
+		"player_car_ids": player_car_ids,
 		"best_times": best_times,
 	}
 	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
@@ -434,6 +437,17 @@ func cycle_player_car(p_idx: int) -> void:
 	save_profile()
 
 
+func get_active_controls_summary() -> String:
+	if game_mode == "SPLIT_SCREEN" and local_player_count >= 2:
+		var parts: Array[String] = []
+		for i in range(clampi(local_player_count, 2, 4)):
+			var d := player_devices[i] if i < player_devices.size() else "KB1"
+			parts.append("J%d: %s" % [i + 1, device_display_name(d)])
+		return "%d JOUEURS  •  %s" % [local_player_count, " | ".join(parts)]
+	var pads := Input.get_connected_joypads().size()
+	return "1 JOUEUR  •  %s" % ("MANETTE 1 + CLAVIER" if pads > 0 else "CLAVIER (MANETTE AUTO)")
+
+
 func load_profile() -> void:
 	if not FileAccess.file_exists(SAVE_PATH):
 		return
@@ -467,6 +481,15 @@ func load_profile() -> void:
 	custom_ai_difficulty = str(d.get("custom_ai_difficulty", custom_ai_difficulty))
 	custom_powerups_enabled = bool(d.get("custom_powerups_enabled", custom_powerups_enabled))
 	custom_laps = int(d.get("custom_laps", custom_laps))
+	local_player_count = clampi(int(d.get("local_player_count", local_player_count)), 1, 4)
+	if d.get("player_devices") is Array and (d["player_devices"] as Array).size() >= 4:
+		player_devices.clear()
+		for dv in d["player_devices"]:
+			player_devices.append(str(dv))
+	if d.get("player_car_ids") is Array and (d["player_car_ids"] as Array).size() >= 4:
+		player_car_ids.clear()
+		for cid in d["player_car_ids"]:
+			player_car_ids.append(str(cid))
 	races_completed = int(d.get("races_completed", races_completed))
 	wins = int(d.get("wins", wins))
 	if d.get("car_custom_colors") is Dictionary:
