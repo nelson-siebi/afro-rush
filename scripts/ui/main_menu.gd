@@ -169,9 +169,12 @@ var custom_laps_btn: Button
 var setup_track_lbl: Label
 var setup_mode_btns: Dictionary = {}
 var setup_pad_status_lbl: Label
+var setup_warn_lbl: Label
+var setup_launch_btn: Button
 var player_dev_rows: Array[Control] = []
 var player_dev_btns: Array[Button] = []
 var player_car_btns: Array[Button] = []
+var player_status_lbls: Array[Label] = []
 
 # Intro & Policies Sequence refs
 var intro_overlay: Control = null
@@ -196,6 +199,7 @@ var lan_wait_lbl: Label
 var settings_main_cols: Control
 var controls_subpanel: Control
 var remap_help_lbl: Label
+var remap_live_test_lbl: Label
 var remap_target_mode: String = "P1" # "P1", "P2", "JOY"
 var waiting_remap_action: String = ""
 var remap_btns: Dictionary = {}
@@ -250,6 +254,8 @@ func _ready() -> void:
 	_spawn_showroom_car(preview_car_id)
 	_apply_showroom_sky_for_selected_track()
 	_connect_network_signals()
+	if not Input.joy_connection_changed.is_connected(_on_joy_connection_changed):
+		Input.joy_connection_changed.connect(_on_joy_connection_changed)
 	_switch_page(Page.HOME, false)
 
 	if not GameState.intro_shown:
@@ -361,6 +367,16 @@ func _unhandled_input(event: InputEvent) -> void:
 				remap_help_lbl.text = "ENREGISTRÉ ! Touche clavier assignée : %s" % OS.get_keycode_string(kc)
 			get_viewport().set_input_as_handled()
 			return
+
+	# Live Gamepad Tester readout when Controls Subpanel is open!
+	if controls_subpanel and controls_subpanel.visible and remap_live_test_lbl:
+		if event is InputEventJoypadButton and event.pressed:
+			var jb := event as InputEventJoypadButton
+			remap_live_test_lbl.text = "TEST EN DIRECT : Manette %d (%s)  •  Bouton pressé : %s" % [jb.device + 1, Input.get_joy_name(jb.device), _joy_btn_name(jb.button_index)]
+		elif event is InputEventJoypadMotion:
+			var jm := event as InputEventJoypadMotion
+			if absf(jm.axis_value) > 0.35:
+				remap_live_test_lbl.text = "TEST EN DIRECT : Manette %d (%s)  •  Axe %d = %.2f" % [jm.device + 1, Input.get_joy_name(jm.device), jm.axis, jm.axis_value]
 
 	if current_page == Page.GARAGE or current_page == Page.HOME:
 		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
@@ -980,11 +996,25 @@ func _build_page_race_setup() -> Control:
 
 	lv.add_child(LuzorTheme.make_hairline())
 
+	var lh2_row := HBoxContainer.new()
+	lh2_row.add_theme_constant_override("separation", 8)
+	lv.add_child(lh2_row)
+
 	var lh2 := Label.new()
-	lh2.text = "PÉRIPHÉRIQUES PAR JOUEUR (CLAVIER / MANETTES)"
+	lh2.text = "PÉRIPHÉRIQUES PAR JOUEUR"
+	lh2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lh2.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	lh2.add_theme_font_size_override("font_size", 12)
 	lh2.add_theme_color_override("font_color", LuzorTheme.COL_MUTED)
-	lv.add_child(lh2)
+	lh2_row.add_child(lh2)
+
+	var auto_dev_b := LuzorTheme.make_glass_button("AUTO-DÉTECTER", Vector2(126, 30), 10)
+	auto_dev_b.pressed.connect(_on_auto_assign_devices)
+	lh2_row.add_child(auto_dev_b)
+
+	var cfg_keys_b := LuzorTheme.make_glass_button("TOUCHES / MANETTES", Vector2(148, 30), 10)
+	cfg_keys_b.pressed.connect(func(): _switch_page(Page.SETTINGS, true); _on_open_controls_remap())
+	lh2_row.add_child(cfg_keys_b)
 
 	setup_pad_status_lbl = Label.new()
 	setup_pad_status_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -995,6 +1025,7 @@ func _build_page_race_setup() -> Control:
 	player_dev_rows.clear()
 	player_dev_btns.clear()
 	player_car_btns.clear()
+	player_status_lbls.clear()
 	var p_names := ["J1 (ROUGE)", "J2 (VERT)", "J3 (BLEU)", "J4 (OR)"]
 	for pi in range(4):
 		var prow := HBoxContainer.new()
@@ -1002,20 +1033,33 @@ func _build_page_race_setup() -> Control:
 		lv.add_child(prow)
 		var pl := Label.new()
 		pl.text = p_names[pi]
-		pl.custom_minimum_size = Vector2(92, 0)
-		pl.add_theme_font_size_override("font_size", 12)
+		pl.custom_minimum_size = Vector2(82, 0)
+		pl.add_theme_font_size_override("font_size", 11)
 		pl.add_theme_color_override("font_color", LuzorTheme.COL_TEXT)
 		prow.add_child(pl)
-		var cb := LuzorTheme.make_glass_button("", Vector2(180, 36), 11)
+		var cb := LuzorTheme.make_glass_button("", Vector2(145, 34), 10)
 		cb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		cb.pressed.connect(_on_cycle_player_car.bind(pi))
 		prow.add_child(cb)
-		var pb := LuzorTheme.make_glass_button("", Vector2(185, 36), 11)
+		var pb := LuzorTheme.make_glass_button("", Vector2(165, 34), 10)
 		pb.pressed.connect(_on_cycle_player_device.bind(pi))
 		prow.add_child(pb)
+		var st_l := Label.new()
+		st_l.custom_minimum_size = Vector2(96, 0)
+		st_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		st_l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		st_l.add_theme_font_size_override("font_size", 10)
+		prow.add_child(st_l)
 		player_dev_rows.append(prow)
 		player_car_btns.append(cb)
 		player_dev_btns.append(pb)
+		player_status_lbls.append(st_l)
+
+	setup_warn_lbl = Label.new()
+	setup_warn_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	setup_warn_lbl.add_theme_font_size_override("font_size", 11)
+	setup_warn_lbl.add_theme_color_override("font_color", Color(1.0, 0.36, 0.30))
+	lv.add_child(setup_warn_lbl)
 
 	# RIGHT COLUMN: RACE RULES (AI COUNT, AI LEVEL, POWERUPS, LAPS)
 	var c_right := PanelContainer.new()
@@ -1063,9 +1107,9 @@ func _build_page_race_setup() -> Control:
 	sp2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	nav_b.add_child(sp2)
 
-	var go_b := LuzorTheme.make_primary_cta("LANCER LA COURSE", Vector2(240, 46), 13)
-	go_b.pressed.connect(_on_play_pressed)
-	nav_b.add_child(go_b)
+	setup_launch_btn = LuzorTheme.make_primary_cta("LANCER LA COURSE", Vector2(240, 46), 13)
+	setup_launch_btn.pressed.connect(_on_play_pressed)
+	nav_b.add_child(setup_launch_btn)
 
 	return root
 
@@ -1469,6 +1513,13 @@ func _build_page_settings() -> Control:
 		kb.pressed.connect(_on_start_remap.bind(ad[0]))
 		r_row.add_child(kb)
 		remap_btns[ad[0]] = kb
+
+	cv.add_child(LuzorTheme.make_hairline())
+	remap_live_test_lbl = Label.new()
+	remap_live_test_lbl.text = "TEST MANETTE EN DIRECT : Appuyez sur un bouton ou bougez un stick de votre manette pour vérifier qu'elle est reconnue."
+	remap_live_test_lbl.add_theme_font_size_override("font_size", 11)
+	remap_live_test_lbl.add_theme_color_override("font_color", LuzorTheme.COL_MUTED)
+	cv.add_child(remap_live_test_lbl)
 
 	return root
 
@@ -2111,6 +2162,19 @@ func _on_cycle_player_car(p_idx: int) -> void:
 	_refresh_race_setup_page()
 
 
+func _on_joy_connection_changed(_device: int, _connected: bool) -> void:
+	_refresh_race_setup_page()
+	_refresh_remap_ui()
+	_refresh_home_summary()
+
+
+func _on_auto_assign_devices() -> void:
+	_play_ui_sfx(SFX_CONFIRM)
+	GameState.auto_assign_devices()
+	_refresh_race_setup_page()
+	_refresh_home_summary()
+
+
 func _refresh_race_setup_page() -> void:
 	var spec: Dictionary = TrackDatabase.get_track(GameState.selected_track_id)
 	var tod := "NUIT" if GameState.selected_time_of_day == "NIGHT" else "JOUR"
@@ -2122,10 +2186,16 @@ func _refresh_race_setup_page() -> void:
 		LuzorTheme.set_glass_button_active(setup_mode_btns[k] as Button, k == active_code)
 
 	var p_cnt := 1 if active_code == "1P" or active_code == "TT" else clampi(GameState.local_player_count, 2, 4)
+	var pads := Input.get_connected_joypads()
 	if setup_pad_status_lbl:
-		var pads := Input.get_connected_joypads().size()
-		setup_pad_status_lbl.text = "Manettes branchées : %d  •  Cliquez sur le périphérique d'un joueur pour choisir Clavier 1, Clavier 2 ou Manette 1-4." % pads
+		var pad_names: Array[String] = []
+		for pid in pads:
+			pad_names.append("Manette %d (%s)" % [pid + 1, Input.get_joy_name(pid)])
+		var pad_txt := "Aucune manette branchée" if pads.is_empty() else ", ".join(pad_names)
+		setup_pad_status_lbl.text = "Manettes détectées (%d) : %s" % [pads.size(), pad_txt]
 
+	var val: Dictionary = GameState.validate_active_players()
+	var statuses: Array = val["statuses"]
 	for pi in range(player_dev_rows.size()):
 		player_dev_rows[pi].visible = (pi < p_cnt)
 		if pi < p_cnt:
@@ -2134,6 +2204,17 @@ func _refresh_race_setup_page() -> void:
 			var cid: String = GameState.equipped_car_id if (pi == 0 and p_cnt == 1) else GameState.player_car_ids[pi]
 			var cspec: Dictionary = CarDatabase.get_car(cid)
 			player_car_btns[pi].text = str(cspec["name"]).to_upper()
+			if pi < player_status_lbls.size() and pi < statuses.size():
+				var st_txt := str(statuses[pi])
+				player_status_lbls[pi].text = st_txt
+				player_status_lbls[pi].add_theme_color_override("font_color", LuzorTheme.COL_ACCENT if st_txt == "PRÊT" else Color(1.0, 0.36, 0.30))
+
+	if setup_warn_lbl:
+		setup_warn_lbl.text = str(val["error"])
+		setup_warn_lbl.visible = not bool(val["ok"])
+	if setup_launch_btn:
+		setup_launch_btn.disabled = not bool(val["ok"])
+		setup_launch_btn.modulate.a = 1.0 if bool(val["ok"]) else 0.45
 
 	if custom_row:
 		var show_rules := (GameState.game_mode != "TIME_TRIAL")
@@ -2167,9 +2248,14 @@ func _on_tutorial_pressed() -> void:
 func _on_play_pressed() -> void:
 	if is_loading_race:
 		return
-	_play_ui_sfx(SFX_CONFIRM)
 	if GameState.game_mode == "CAREER":
 		GameState.game_mode = "QUICK_RACE"
+	var val: Dictionary = GameState.validate_active_players()
+	if not bool(val["ok"]):
+		_play_ui_sfx(SFX_CLICK)
+		_switch_page(Page.RACE_SETUP, false)
+		return
+	_play_ui_sfx(SFX_CONFIRM)
 	_launch_race_with_loader()
 
 

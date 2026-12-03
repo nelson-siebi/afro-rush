@@ -437,6 +437,57 @@ func cycle_player_car(p_idx: int) -> void:
 	save_profile()
 
 
+func is_device_connected(dev: String) -> bool:
+	if dev == "AUTO" or dev == "KB1" or dev == "KB2":
+		return true
+	if dev.begins_with("JOY"):
+		var jid := int(dev.substr(3))
+		return Input.get_connected_joypads().has(jid)
+	return false
+
+
+func validate_active_players() -> Dictionary:
+	# Returns { "ok": bool, "error": String, "statuses": Array[String] }
+	var p_cnt := 1 if (game_mode != "SPLIT_SCREEN") else clampi(local_player_count, 2, 4)
+	var statuses: Array[String] = []
+	var seen: Dictionary = {}
+	var first_err := ""
+
+	for i in range(p_cnt):
+		var dev := "AUTO" if p_cnt == 1 else (player_devices[i] if i < player_devices.size() else "KB1")
+		if not is_device_connected(dev):
+			statuses.append("NON BRANCHÉE")
+			if first_err == "":
+				first_err = "Joueur %d : %s n'est pas branchée. Branchez-la ou changez de périphérique." % [i + 1, device_display_name(dev)]
+		elif p_cnt >= 2 and seen.has(dev):
+			statuses.append("CONFLIT (J%d)" % (int(seen[dev]) + 1))
+			if first_err == "":
+				first_err = "Conflit : Joueur %d et Joueur %d utilisent le même périphérique (%s)." % [int(seen[dev]) + 1, i + 1, device_display_name(dev)]
+		else:
+			seen[dev] = i
+			statuses.append("PRÊT")
+
+	return {"ok": first_err == "", "error": first_err, "statuses": statuses}
+
+
+func auto_assign_devices() -> void:
+	# Smartly assigns connected gamepads first, then fills remaining slots with KB1 / KB2!
+	var pads := Input.get_connected_joypads()
+	var pool: Array[String] = []
+	for pid in pads:
+		if pid >= 0 and pid <= 3:
+			pool.append("JOY%d" % pid)
+	pool.append("KB1")
+	pool.append("KB2")
+	for j in range(4):
+		var jtok := "JOY%d" % j
+		if not (jtok in pool):
+			pool.append(jtok)
+	for i in range(4):
+		player_devices[i] = pool[i]
+	save_profile()
+
+
 func get_active_controls_summary() -> String:
 	if game_mode == "SPLIT_SCREEN" and local_player_count >= 2:
 		var parts: Array[String] = []

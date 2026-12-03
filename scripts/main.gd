@@ -74,6 +74,8 @@ func _ready() -> void:
 	GameState.apply_audio_settings()
 	_setup_input_map()
 	_setup_environment()
+	if not Input.joy_connection_changed.is_connected(_on_in_race_joy_changed):
+		Input.joy_connection_changed.connect(_on_in_race_joy_changed)
 
 	countdown_sfx = AudioStreamPlayer.new()
 	countdown_sfx.stream = SFX_PICKUP
@@ -632,6 +634,21 @@ func _on_hud_resume() -> void:
 	get_tree().paused = false
 	if hud:
 		hud.set_pause_visible(false)
+
+
+func _on_in_race_joy_changed(device: int, connected: bool) -> void:
+	if connected or race_is_finished:
+		return
+	var dev_token := "JOY%d" % device
+	var affected := false
+	for hp in human_players:
+		if is_instance_valid(hp) and hp.input_device == dev_token:
+			affected = true
+			break
+	if affected and hud:
+		get_tree().paused = true
+		hud.set_pause_visible(true)
+		hud.set_countdown_text("MANETTE %d DÉCONNECTÉE" % (device + 1), Color(1.0, 0.34, 0.28))
 
 
 func _on_hud_restart() -> void:
