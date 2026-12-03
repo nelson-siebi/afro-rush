@@ -72,9 +72,13 @@ static func make_primary_cta(txt: String, min_sz: Vector2 = Vector2(280, 52), fo
 	h.bg_color = Color(1.0, 1.0, 1.0, 1.0)
 	var p := n.duplicate() as StyleBoxFlat
 	p.bg_color = Color(0.82, 0.85, 0.90, 1.0)
+	var f := n.duplicate() as StyleBoxFlat
+	f.border_color = Color(0.14, 0.90, 0.30, 0.95)
+	f.set_border_width_all(2)
 	btn.add_theme_stylebox_override("normal", n)
 	btn.add_theme_stylebox_override("hover", h)
 	btn.add_theme_stylebox_override("pressed", p)
+	btn.add_theme_stylebox_override("focus", f)
 	return btn
 
 
@@ -109,9 +113,14 @@ static func set_glass_button_active(btn: Button, active: bool) -> void:
 	h.border_color = Color(1.0, 1.0, 1.0, 0.0) if active else Color(1.0, 1.0, 1.0, 0.22)
 	var p := n.duplicate() as StyleBoxFlat
 	p.bg_color = Color(0.84, 0.87, 0.91, 1.0) if active else Color(1.0, 1.0, 1.0, 0.18)
+	var f := n.duplicate() as StyleBoxFlat
+	f.bg_color = Color(1.0, 1.0, 1.0, 1.0) if active else Color(1.0, 1.0, 1.0, 0.16)
+	f.border_color = Color(1.0, 1.0, 1.0, 0.85)
+	f.set_border_width_all(2)
 	btn.add_theme_stylebox_override("normal", n)
 	btn.add_theme_stylebox_override("hover", h)
 	btn.add_theme_stylebox_override("pressed", p)
+	btn.add_theme_stylebox_override("focus", f)
 
 
 static func make_nav_tab(txt: String) -> Button:

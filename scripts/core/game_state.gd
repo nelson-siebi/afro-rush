@@ -470,6 +470,18 @@ func validate_active_players() -> Dictionary:
 	return {"ok": first_err == "", "error": first_err, "statuses": statuses}
 
 
+func swap_player_slots(idx_a: int, idx_b: int) -> void:
+	if idx_a < 0 or idx_b < 0 or idx_a >= 4 or idx_b >= 4 or idx_a == idx_b:
+		return
+	var tmp_d := player_devices[idx_a]
+	player_devices[idx_a] = player_devices[idx_b]
+	player_devices[idx_b] = tmp_d
+	var tmp_c := player_car_ids[idx_a]
+	player_car_ids[idx_a] = player_car_ids[idx_b]
+	player_car_ids[idx_b] = tmp_c
+	save_profile()
+
+
 func auto_assign_devices() -> void:
 	# Smartly assigns connected gamepads first, then fills remaining slots with KB1 / KB2!
 	var pads := Input.get_connected_joypads()

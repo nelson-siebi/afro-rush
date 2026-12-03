@@ -165,16 +165,29 @@ var custom_diff_btn: Button
 var custom_pwr_btn: Button
 var custom_laps_btn: Button
 
-# Dedicated Page 2B: Race Setup (Mode, 1-4 Players, Per-Player Device Assignment, AI/Rules)
+# Dedicated Page 2B: Race Setup (Airy Console Wizard: Overview -> 1-Player Editor / Race Rules)
 var setup_track_lbl: Label
 var setup_mode_btns: Dictionary = {}
 var setup_pad_status_lbl: Label
 var setup_warn_lbl: Label
 var setup_launch_btn: Button
+var setup_rules_summary_btn: Button
+var setup_overview_view: Control
+var setup_player_editor_view: Control
+var setup_rules_view: Control
+var editing_player_idx: int = 0
+var pe_title_lbl: Label
+var pe_status_lbl: Label
+var pe_car_btn: Button
+var pe_dev_btn: Button
+var pe_swap_btn: Button
+var pe_keys_btn: Button
+var return_to_player_editor: bool = false
 var player_dev_rows: Array[Control] = []
 var player_dev_btns: Array[Button] = []
 var player_car_btns: Array[Button] = []
 var player_status_lbls: Array[Label] = []
+var player_summary_lbls: Array[Label] = []
 
 # Intro & Policies Sequence refs
 var intro_overlay: Control = null
@@ -276,6 +289,11 @@ func _ready() -> void:
 					GameState.game_mode = "SPLIT_SCREEN"
 					GameState.local_player_count = 4
 					_switch_page(Page.RACE_SETUP, false)
+				"player_edit":
+					GameState.game_mode = "SPLIT_SCREEN"
+					GameState.local_player_count = 4
+					_switch_page(Page.RACE_SETUP, false)
+					_on_open_player_editor(1)
 				"lan": _switch_page(Page.LAN, false)
 				"lan_host":
 					_switch_page(Page.LAN, false)
@@ -377,6 +395,39 @@ func _unhandled_input(event: InputEvent) -> void:
 			var jm := event as InputEventJoypadMotion
 			if absf(jm.axis_value) > 0.35:
 				remap_live_test_lbl.text = "TEST EN DIRECT : Manette %d (%s)  •  Axe %d = %.2f" % [jm.device + 1, Input.get_joy_name(jm.device), jm.axis, jm.axis_value]
+
+	# Console-Grade Gamepad & Keyboard Menu Navigation (LB/RB tabs, B/Esc smart back!)
+	if not is_loading_race:
+		var is_back: bool = (event is InputEventJoypadButton and event.pressed and (event as InputEventJoypadButton).button_index == JOY_BUTTON_B) or (event is InputEventKey and event.pressed and not event.echo and (event as InputEventKey).keycode == KEY_ESCAPE)
+		if is_back:
+			if current_page == Page.SETTINGS and controls_subpanel and controls_subpanel.visible:
+				_on_close_controls_remap()
+				get_viewport().set_input_as_handled()
+				return
+			elif current_page == Page.RACE_SETUP and ((setup_player_editor_view and setup_player_editor_view.visible) or (setup_rules_view and setup_rules_view.visible)):
+				_show_setup_subview("OVERVIEW")
+				get_viewport().set_input_as_handled()
+				return
+			elif current_page == Page.RACE_SETUP:
+				_switch_page(Page.CIRCUITS, true)
+				get_viewport().set_input_as_handled()
+				return
+			elif current_page != Page.HOME:
+				_switch_page(Page.HOME, true)
+				get_viewport().set_input_as_handled()
+				return
+
+		if event is InputEventJoypadButton and event.pressed:
+			var jb2 := (event as InputEventJoypadButton).button_index
+			if jb2 == JOY_BUTTON_LEFT_SHOULDER or jb2 == JOY_BUTTON_RIGHT_SHOULDER:
+				var tab_order: Array[Page] = [Page.HOME, Page.CAREER, Page.CIRCUITS, Page.LAN, Page.GARAGE, Page.PROFILE, Page.SETTINGS]
+				var cur_p := Page.CIRCUITS if current_page == Page.RACE_SETUP else current_page
+				var idx := tab_order.find(cur_p)
+				if idx != -1:
+					var nxt := (idx + (1 if jb2 == JOY_BUTTON_RIGHT_SHOULDER else -1) + tab_order.size()) % tab_order.size()
+					_switch_page(tab_order[nxt], true)
+					get_viewport().set_input_as_handled()
+					return
 
 	if current_page == Page.GARAGE or current_page == Page.HOME:
 		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
@@ -955,30 +1006,19 @@ func _build_page_race_setup() -> Control:
 	setup_track_lbl.add_theme_color_override("font_color", LuzorTheme.COL_MUTED)
 	hdr_row.add_child(setup_track_lbl)
 
-	var cols := HBoxContainer.new()
-	cols.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	cols.add_theme_constant_override("separation", 22)
-	main_v.add_child(cols)
+	# --- SUBVIEW A: AIRY MODE & PLAYERS OVERVIEW (Zero Clutter!) ---
+	setup_overview_view = VBoxContainer.new()
+	setup_overview_view.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	(setup_overview_view as VBoxContainer).add_theme_constant_override("separation", 14)
+	main_v.add_child(setup_overview_view)
 
-	# LEFT COLUMN: MODE, 1-4 PLAYERS & PER-PLAYER DEVICE ASSIGNMENT
-	var c_left := PanelContainer.new()
-	c_left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	c_left.add_theme_stylebox_override("panel", LuzorTheme.make_glass_panel(false, 0.50, 14, 24))
-	cols.add_child(c_left)
-
-	var lv := VBoxContainer.new()
-	lv.add_theme_constant_override("separation", 14)
-	c_left.add_child(lv)
-
-	var lh1 := Label.new()
-	lh1.text = "MODE & NOMBRE DE JOUEURS"
-	lh1.add_theme_font_size_override("font_size", 12)
-	lh1.add_theme_color_override("font_color", LuzorTheme.COL_MUTED)
-	lv.add_child(lh1)
+	var mode_card := PanelContainer.new()
+	mode_card.add_theme_stylebox_override("panel", LuzorTheme.make_glass_panel(false, 0.48, 14, 18))
+	setup_overview_view.add_child(mode_card)
 
 	var mode_h := HBoxContainer.new()
-	mode_h.add_theme_constant_override("separation", 8)
-	lv.add_child(mode_h)
+	mode_h.add_theme_constant_override("separation", 10)
+	mode_card.add_child(mode_h)
 
 	var mode_defs := [
 		["1P", "1 JOUEUR"],
@@ -988,84 +1028,172 @@ func _build_page_race_setup() -> Control:
 		["TT", "FANTÔME"],
 	]
 	for md in mode_defs:
-		var mb := LuzorTheme.make_glass_button(md[1], Vector2(92, 38), 11)
+		var mb := LuzorTheme.make_glass_button(md[1], Vector2(110, 40), 11)
 		mb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		mb.pressed.connect(_on_select_setup_mode.bind(md[0]))
 		mode_h.add_child(mb)
 		setup_mode_btns[md[0]] = mb
 
-	lv.add_child(LuzorTheme.make_hairline())
+	var players_card := PanelContainer.new()
+	players_card.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	players_card.add_theme_stylebox_override("panel", LuzorTheme.make_glass_panel(false, 0.50, 14, 22))
+	setup_overview_view.add_child(players_card)
+
+	var lv := VBoxContainer.new()
+	lv.add_theme_constant_override("separation", 7)
+	players_card.add_child(lv)
 
 	var lh2_row := HBoxContainer.new()
-	lh2_row.add_theme_constant_override("separation", 8)
+	lh2_row.add_theme_constant_override("separation", 10)
 	lv.add_child(lh2_row)
 
-	var lh2 := Label.new()
-	lh2.text = "PÉRIPHÉRIQUES PAR JOUEUR"
-	lh2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	lh2.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	lh2.add_theme_font_size_override("font_size", 12)
-	lh2.add_theme_color_override("font_color", LuzorTheme.COL_MUTED)
-	lh2_row.add_child(lh2)
+	setup_pad_status_lbl = Label.new()
+	setup_pad_status_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	setup_pad_status_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	setup_pad_status_lbl.add_theme_font_size_override("font_size", 12)
+	setup_pad_status_lbl.add_theme_color_override("font_color", LuzorTheme.COL_MUTED)
+	lh2_row.add_child(setup_pad_status_lbl)
 
-	var auto_dev_b := LuzorTheme.make_glass_button("AUTO-DÉTECTER", Vector2(126, 30), 10)
+	var auto_dev_b := LuzorTheme.make_glass_button("AUTO-DÉTECTER", Vector2(138, 32), 10)
 	auto_dev_b.pressed.connect(_on_auto_assign_devices)
 	lh2_row.add_child(auto_dev_b)
 
-	var cfg_keys_b := LuzorTheme.make_glass_button("TOUCHES / MANETTES", Vector2(148, 30), 10)
-	cfg_keys_b.pressed.connect(func(): _switch_page(Page.SETTINGS, true); _on_open_controls_remap())
-	lh2_row.add_child(cfg_keys_b)
-
-	setup_pad_status_lbl = Label.new()
-	setup_pad_status_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	setup_pad_status_lbl.add_theme_font_size_override("font_size", 11)
-	setup_pad_status_lbl.add_theme_color_override("font_color", LuzorTheme.COL_SUBTLE)
-	lv.add_child(setup_pad_status_lbl)
+	lv.add_child(LuzorTheme.make_hairline())
 
 	player_dev_rows.clear()
 	player_dev_btns.clear()
 	player_car_btns.clear()
 	player_status_lbls.clear()
-	var p_names := ["J1 (ROUGE)", "J2 (VERT)", "J3 (BLEU)", "J4 (OR)"]
+	player_summary_lbls.clear()
+	var p_names := ["JOUEUR 1  (ROUGE)", "JOUEUR 2  (VERT)", "JOUEUR 3  (BLEU)", "JOUEUR 4  (OR)"]
 	for pi in range(4):
+		var prow_card := PanelContainer.new()
+		prow_card.add_theme_stylebox_override("panel", LuzorTheme.make_glass_panel(false, 0.36, 10, 8))
+		lv.add_child(prow_card)
+
 		var prow := HBoxContainer.new()
-		prow.add_theme_constant_override("separation", 8)
-		lv.add_child(prow)
+		prow.add_theme_constant_override("separation", 14)
+		prow_card.add_child(prow)
+
 		var pl := Label.new()
 		pl.text = p_names[pi]
-		pl.custom_minimum_size = Vector2(82, 0)
-		pl.add_theme_font_size_override("font_size", 11)
-		pl.add_theme_color_override("font_color", LuzorTheme.COL_TEXT)
+		pl.custom_minimum_size = Vector2(150, 0)
+		pl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		pl.add_theme_font_size_override("font_size", 13)
+		pl.add_theme_color_override("font_color", Color.WHITE)
 		prow.add_child(pl)
-		var cb := LuzorTheme.make_glass_button("", Vector2(145, 34), 10)
-		cb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		cb.pressed.connect(_on_cycle_player_car.bind(pi))
-		prow.add_child(cb)
-		var pb := LuzorTheme.make_glass_button("", Vector2(165, 34), 10)
-		pb.pressed.connect(_on_cycle_player_device.bind(pi))
-		prow.add_child(pb)
+
+		var sum_l := Label.new()
+		sum_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		sum_l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		sum_l.add_theme_font_size_override("font_size", 12)
+		sum_l.add_theme_color_override("font_color", LuzorTheme.COL_MUTED)
+		prow.add_child(sum_l)
+
 		var st_l := Label.new()
-		st_l.custom_minimum_size = Vector2(96, 0)
+		st_l.custom_minimum_size = Vector2(115, 0)
 		st_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		st_l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		st_l.add_theme_font_size_override("font_size", 10)
+		st_l.add_theme_font_size_override("font_size", 11)
 		prow.add_child(st_l)
-		player_dev_rows.append(prow)
-		player_car_btns.append(cb)
-		player_dev_btns.append(pb)
+
+		var cfg_b := LuzorTheme.make_glass_button("CONFIGURER  →", Vector2(142, 34), 11)
+		cfg_b.pressed.connect(_on_open_player_editor.bind(pi))
+		prow.add_child(cfg_b)
+
+		player_dev_rows.append(prow_card)
+		player_summary_lbls.append(sum_l)
 		player_status_lbls.append(st_l)
 
 	setup_warn_lbl = Label.new()
 	setup_warn_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	setup_warn_lbl.add_theme_font_size_override("font_size", 11)
+	setup_warn_lbl.add_theme_font_size_override("font_size", 12)
 	setup_warn_lbl.add_theme_color_override("font_color", Color(1.0, 0.36, 0.30))
 	lv.add_child(setup_warn_lbl)
 
-	# RIGHT COLUMN: RACE RULES (AI COUNT, AI LEVEL, POWERUPS, LAPS)
+	# BOTTOM BAR FOR OVERVIEW
+	var nav_b := HBoxContainer.new()
+	nav_b.add_theme_constant_override("separation", 12)
+	setup_overview_view.add_child(nav_b)
+
+	var back_b := LuzorTheme.make_glass_button("←  CIRCUITS", Vector2(150, 44), 12)
+	back_b.pressed.connect(_switch_page.bind(Page.CIRCUITS))
+	nav_b.add_child(back_b)
+
+	setup_rules_summary_btn = LuzorTheme.make_glass_button("RÈGLES DE COURSE", Vector2(260, 44), 11)
+	setup_rules_summary_btn.pressed.connect(_show_setup_subview.bind("RULES"))
+	nav_b.add_child(setup_rules_summary_btn)
+
+	var sp2 := Control.new()
+	sp2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	nav_b.add_child(sp2)
+
+	setup_launch_btn = LuzorTheme.make_primary_cta("LANCER LA COURSE", Vector2(230, 46), 13)
+	setup_launch_btn.pressed.connect(_on_play_pressed)
+	nav_b.add_child(setup_launch_btn)
+
+	# --- SUBVIEW B: 1-PLAYER-AT-A-TIME DEDICATED EDITOR (Ultra-Airy!) ---
+	setup_player_editor_view = CenterContainer.new()
+	setup_player_editor_view.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	setup_player_editor_view.visible = false
+	main_v.add_child(setup_player_editor_view)
+
+	var pe_card := PanelContainer.new()
+	pe_card.custom_minimum_size = Vector2(680, 0)
+	pe_card.add_theme_stylebox_override("panel", LuzorTheme.make_glass_panel(false, 0.56, 16, 32))
+	setup_player_editor_view.add_child(pe_card)
+
+	var pev := VBoxContainer.new()
+	pev.add_theme_constant_override("separation", 14)
+	pe_card.add_child(pev)
+
+	var pe_hdr := HBoxContainer.new()
+	pev.add_child(pe_hdr)
+	pe_title_lbl = Label.new()
+	pe_title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	pe_title_lbl.add_theme_font_size_override("font_size", 20)
+	pe_title_lbl.add_theme_color_override("font_color", Color.WHITE)
+	pe_hdr.add_child(pe_title_lbl)
+
+	pe_status_lbl = Label.new()
+	pe_status_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	pe_status_lbl.add_theme_font_size_override("font_size", 12)
+	pe_hdr.add_child(pe_status_lbl)
+
+	pev.add_child(LuzorTheme.make_hairline())
+
+	pe_car_btn = LuzorTheme.make_glass_button("", Vector2(0, 46), 13)
+	pe_car_btn.pressed.connect(_on_pe_cycle_car)
+	pev.add_child(pe_car_btn)
+
+	pe_dev_btn = LuzorTheme.make_glass_button("", Vector2(0, 46), 13)
+	pe_dev_btn.pressed.connect(_on_pe_cycle_device)
+	pev.add_child(pe_dev_btn)
+
+	pe_swap_btn = LuzorTheme.make_glass_button("", Vector2(0, 46), 13)
+	pe_swap_btn.pressed.connect(_on_pe_swap_position)
+	pev.add_child(pe_swap_btn)
+
+	pe_keys_btn = LuzorTheme.make_glass_button("CONFIGURER LES TOUCHES DE CE JOUEUR", Vector2(0, 46), 12)
+	pe_keys_btn.pressed.connect(_on_pe_open_keys)
+	pev.add_child(pe_keys_btn)
+
+	pev.add_child(LuzorTheme.make_hairline())
+
+	var pe_done := LuzorTheme.make_primary_cta("VALIDER & RETOUR AUX JOUEURS", Vector2(0, 46), 13)
+	pe_done.pressed.connect(_show_setup_subview.bind("OVERVIEW"))
+	pev.add_child(pe_done)
+
+	# --- SUBVIEW C: DEDICATED RACE RULES CARD (Zero Clutter!) ---
+	setup_rules_view = CenterContainer.new()
+	setup_rules_view.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	setup_rules_view.visible = false
+	main_v.add_child(setup_rules_view)
+
 	var c_right := PanelContainer.new()
-	c_right.custom_minimum_size = Vector2(360, 0)
-	c_right.add_theme_stylebox_override("panel", LuzorTheme.make_glass_panel(false, 0.50, 14, 24))
-	cols.add_child(c_right)
+	c_right.custom_minimum_size = Vector2(560, 0)
+	c_right.add_theme_stylebox_override("panel", LuzorTheme.make_glass_panel(false, 0.56, 16, 32))
+	setup_rules_view.add_child(c_right)
 
 	var rv2 := VBoxContainer.new()
 	rv2.add_theme_constant_override("separation", 14)
@@ -1074,42 +1202,32 @@ func _build_page_race_setup() -> Control:
 
 	var rh1 := Label.new()
 	rh1.text = "RÈGLES DE LA COURSE"
-	rh1.add_theme_font_size_override("font_size", 12)
-	rh1.add_theme_color_override("font_color", LuzorTheme.COL_MUTED)
+	rh1.add_theme_font_size_override("font_size", 18)
+	rh1.add_theme_color_override("font_color", Color.WHITE)
 	rv2.add_child(rh1)
 	rv2.add_child(LuzorTheme.make_hairline())
 
-	custom_ai_btn = LuzorTheme.make_glass_button("", Vector2(0, 44), 12)
+	custom_ai_btn = LuzorTheme.make_glass_button("", Vector2(0, 46), 12)
 	custom_ai_btn.pressed.connect(_on_cycle_custom_ai_count)
 	rv2.add_child(custom_ai_btn)
 
-	custom_diff_btn = LuzorTheme.make_glass_button("", Vector2(0, 44), 12)
+	custom_diff_btn = LuzorTheme.make_glass_button("", Vector2(0, 46), 12)
 	custom_diff_btn.pressed.connect(_on_cycle_custom_ai_diff)
 	rv2.add_child(custom_diff_btn)
 
-	custom_pwr_btn = LuzorTheme.make_glass_button("", Vector2(0, 44), 12)
+	custom_pwr_btn = LuzorTheme.make_glass_button("", Vector2(0, 46), 12)
 	custom_pwr_btn.pressed.connect(_on_toggle_custom_powerups)
 	rv2.add_child(custom_pwr_btn)
 
-	custom_laps_btn = LuzorTheme.make_glass_button("", Vector2(0, 44), 12)
+	custom_laps_btn = LuzorTheme.make_glass_button("", Vector2(0, 46), 12)
 	custom_laps_btn.pressed.connect(_on_cycle_custom_laps)
 	rv2.add_child(custom_laps_btn)
 
-	# BOTTOM NAVIGATION BAR (BACK + LAUNCH)
-	var nav_b := HBoxContainer.new()
-	main_v.add_child(nav_b)
+	rv2.add_child(LuzorTheme.make_hairline())
 
-	var back_b := LuzorTheme.make_glass_button("←  RETOUR AUX CIRCUITS", Vector2(220, 44), 12)
-	back_b.pressed.connect(_switch_page.bind(Page.CIRCUITS))
-	nav_b.add_child(back_b)
-
-	var sp2 := Control.new()
-	sp2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	nav_b.add_child(sp2)
-
-	setup_launch_btn = LuzorTheme.make_primary_cta("LANCER LA COURSE", Vector2(240, 46), 13)
-	setup_launch_btn.pressed.connect(_on_play_pressed)
-	nav_b.add_child(setup_launch_btn)
+	var rules_ok := LuzorTheme.make_primary_cta("VALIDER & RETOUR", Vector2(0, 46), 13)
+	rules_ok.pressed.connect(_show_setup_subview.bind("OVERVIEW"))
+	rv2.add_child(rules_ok)
 
 	return root
 
@@ -1660,6 +1778,27 @@ func _switch_page(page: Page, play_sound: bool = true) -> void:
 	_refresh_race_setup_page()
 	_refresh_profile_page()
 	_refresh_settings_page()
+	if page == Page.RACE_SETUP:
+		_show_setup_subview("OVERVIEW")
+	call_deferred("_focus_first_button_in", pages[page])
+
+
+func _focus_first_button_in(node: Node) -> void:
+	if node == null or not is_instance_valid(node):
+		return
+	if node is Control and not (node as Control).visible:
+		return
+	if node is Button and not (node as Button).disabled and (node as Button).focus_mode != Control.FOCUS_NONE:
+		(node as Button).grab_focus()
+		return
+	for ch in node.get_children():
+		if ch is Control and (ch as Control).visible:
+			if ch is Button and not (ch as Button).disabled:
+				(ch as Button).grab_focus()
+				return
+			_focus_first_button_in(ch)
+			if get_viewport().gui_get_focus_owner() != null:
+				return
 
 
 func _play_ui_sfx(s: AudioStream) -> void:
@@ -1995,6 +2134,10 @@ func _on_close_controls_remap() -> void:
 	if settings_main_cols:
 		settings_main_cols.visible = true
 	_refresh_home_summary()
+	if return_to_player_editor:
+		return_to_player_editor = false
+		_switch_page(Page.RACE_SETUP, false)
+		_on_open_player_editor(editing_player_idx)
 
 
 func _on_select_remap_mode(mode_id: String) -> void:
@@ -2175,6 +2318,63 @@ func _on_auto_assign_devices() -> void:
 	_refresh_home_summary()
 
 
+func _show_setup_subview(which: String) -> void:
+	if setup_overview_view:
+		setup_overview_view.visible = (which == "OVERVIEW")
+	if setup_player_editor_view:
+		setup_player_editor_view.visible = (which == "PLAYER")
+	if setup_rules_view:
+		setup_rules_view.visible = (which == "RULES")
+	_refresh_race_setup_page()
+	var target: Control = setup_overview_view if which == "OVERVIEW" else (setup_player_editor_view if which == "PLAYER" else setup_rules_view)
+	call_deferred("_focus_first_button_in", target)
+
+
+func _on_open_player_editor(p_idx: int) -> void:
+	_play_ui_sfx(SFX_CLICK)
+	editing_player_idx = clampi(p_idx, 0, 3)
+	_show_setup_subview("PLAYER")
+
+
+func _on_pe_cycle_car() -> void:
+	_play_ui_sfx(SFX_CLICK)
+	GameState.cycle_player_car(editing_player_idx)
+	_refresh_race_setup_page()
+
+
+func _on_pe_cycle_device() -> void:
+	_play_ui_sfx(SFX_CONFIRM)
+	GameState.cycle_player_device(editing_player_idx)
+	_refresh_race_setup_page()
+	_refresh_home_summary()
+
+
+func _on_pe_swap_position() -> void:
+	var p_cnt := clampi(GameState.local_player_count, 2, 4)
+	if GameState.game_mode != "SPLIT_SCREEN" or p_cnt < 2:
+		return
+	_play_ui_sfx(SFX_CONFIRM)
+	var next_slot := (editing_player_idx + 1) % p_cnt
+	GameState.swap_player_slots(editing_player_idx, next_slot)
+	editing_player_idx = next_slot
+	_refresh_race_setup_page()
+	_refresh_home_summary()
+
+
+func _on_pe_open_keys() -> void:
+	_play_ui_sfx(SFX_CLICK)
+	return_to_player_editor = true
+	var dev: String = "AUTO" if (GameState.game_mode != "SPLIT_SCREEN") else GameState.player_devices[editing_player_idx]
+	_switch_page(Page.SETTINGS, false)
+	_on_open_controls_remap()
+	if dev.begins_with("JOY"):
+		_on_select_remap_mode("JOY")
+	elif dev == "KB2":
+		_on_select_remap_mode("P2")
+	else:
+		_on_select_remap_mode("P1")
+
+
 func _refresh_race_setup_page() -> void:
 	var spec: Dictionary = TrackDatabase.get_track(GameState.selected_track_id)
 	var tod := "NUIT" if GameState.selected_time_of_day == "NIGHT" else "JOUR"
@@ -2200,10 +2400,10 @@ func _refresh_race_setup_page() -> void:
 		player_dev_rows[pi].visible = (pi < p_cnt)
 		if pi < p_cnt:
 			var dev: String = "AUTO" if (p_cnt == 1) else GameState.player_devices[pi]
-			player_dev_btns[pi].text = GameState.device_display_name(dev)
 			var cid: String = GameState.equipped_car_id if (pi == 0 and p_cnt == 1) else GameState.player_car_ids[pi]
 			var cspec: Dictionary = CarDatabase.get_car(cid)
-			player_car_btns[pi].text = str(cspec["name"]).to_upper()
+			if pi < player_summary_lbls.size():
+				player_summary_lbls[pi].text = "%s   •   %s" % [str(cspec["name"]).to_upper(), GameState.device_display_name(dev)]
 			if pi < player_status_lbls.size() and pi < statuses.size():
 				var st_txt := str(statuses[pi])
 				player_status_lbls[pi].text = st_txt
@@ -2215,6 +2415,33 @@ func _refresh_race_setup_page() -> void:
 	if setup_launch_btn:
 		setup_launch_btn.disabled = not bool(val["ok"])
 		setup_launch_btn.modulate.a = 1.0 if bool(val["ok"]) else 0.45
+
+	if setup_rules_summary_btn:
+		setup_rules_summary_btn.visible = (GameState.game_mode != "TIME_TRIAL")
+		var max_ai := maxi(0, 6 - p_cnt) if p_cnt >= 2 else 5
+		var eff_ai := mini(GameState.custom_ai_count, max_ai)
+		setup_rules_summary_btn.text = "RÈGLES : %d IA • %d TOURS • %s" % [eff_ai, GameState.custom_laps, "POUVOIRS" if GameState.custom_powerups_enabled else "SANS ARMES"]
+
+	# Refresh Dedicated 1-Player-at-a-Time Editor
+	if pe_title_lbl:
+		var p_labels := ["JOUEUR 1 (ROUGE)", "JOUEUR 2 (VERT)", "JOUEUR 3 (BLEU)", "JOUEUR 4 (OR)"]
+		pe_title_lbl.text = "CONFIGURER  %s" % p_labels[editing_player_idx]
+		var e_dev: String = "AUTO" if (p_cnt == 1) else GameState.player_devices[editing_player_idx]
+		var e_cid: String = GameState.equipped_car_id if (editing_player_idx == 0 and p_cnt == 1) else GameState.player_car_ids[editing_player_idx]
+		var e_spec: Dictionary = CarDatabase.get_car(e_cid)
+		if pe_car_btn:
+			pe_car_btn.text = "VOITURE : %s  (CLIQUEZ POUR CHANGER)" % str(e_spec["name"]).to_upper()
+		if pe_dev_btn:
+			pe_dev_btn.text = "PÉRIPHÉRIQUE : %s  (CLIQUEZ POUR CHANGER)" % GameState.device_display_name(e_dev)
+			pe_dev_btn.disabled = (p_cnt == 1)
+		if pe_swap_btn:
+			var next_slot := (editing_player_idx + 1) % maxi(2, p_cnt)
+			pe_swap_btn.visible = (p_cnt >= 2)
+			pe_swap_btn.text = "POSITION : J%d  →  ÉCHANGER AVEC J%d" % [editing_player_idx + 1, next_slot + 1]
+		if pe_status_lbl and editing_player_idx < statuses.size():
+			var st2 := str(statuses[editing_player_idx])
+			pe_status_lbl.text = st2
+			pe_status_lbl.add_theme_color_override("font_color", LuzorTheme.COL_ACCENT if st2 == "PRÊT" else Color(1.0, 0.36, 0.30))
 
 	if custom_row:
 		var show_rules := (GameState.game_mode != "TIME_TRIAL")
