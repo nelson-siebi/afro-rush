@@ -14,6 +14,8 @@ var track: TrackBuilder
 var player: ArcadeCar
 var player2: ArcadeCar = null
 var human_players: Array[ArcadeCar] = []
+var remote_cars: Dictionary = {} # peer_id -> RemoteCar
+var net_sync_timer: float = 0.0
 var split_hud_lbls: Array[Label] = []
 var split_standings_lbl: Label = null
 var rivals: Array[AICar] = []
@@ -77,9 +79,14 @@ func _ready() -> void:
 	world_sfx.volume_db = -4.0
 	add_child(world_sfx)
 
-	# Continuous punchy background music + harbor ambience (Blur-style living soundscape!)
-	music_player = AudioUtils.make_loop_player(self, MUSIC_LOOP, "Music", -1.0)
-	ambience_player = AudioUtils.make_loop_player(self, AMBIENCE_LOOP, "Ambience", -5.0)
+	# Circuit-specific signature music & ambience soundscape!
+	var t_audio_spec: Dictionary = TrackDatabase.get_track(GameState.selected_track_id)
+	var m_path: String = str(t_audio_spec.get("music", ""))
+	var a_path: String = str(t_audio_spec.get("ambience", ""))
+	var m_stream: AudioStream = (load(m_path) as AudioStream) if (m_path != "" and ResourceLoader.exists(m_path)) else MUSIC_LOOP
+	var a_stream: AudioStream = (load(a_path) as AudioStream) if (a_path != "" and ResourceLoader.exists(a_path)) else AMBIENCE_LOOP
+	music_player = AudioUtils.make_loop_player(self, m_stream, "Music", -1.5)
+	ambience_player = AudioUtils.make_loop_player(self, a_stream, "Ambience", -5.5)
 
 	track = TrackBuilder.new()
 	track.name = "Track"
@@ -106,6 +113,21 @@ func _physics_process(delta: float) -> void:
 			race_elapsed_sec += delta
 			if GameState.game_mode == "TIME_TRIAL":
 				_update_time_trial_ghost(delta)
+			elif GameState.game_mode == "LAN" and NetworkManager.is_lan_active:
+				net_sync_timer += delta
+				if net_sync_timer >= 0.04:
+					net_sync_timer = 0.0
+					NetworkManager.send_local_car_state(
+						player.global_position,
+						player.yaw_angle,
+						player.forward_speed,
+						player.steer_filtered,
+						player.is_drifting,
+						player.health,
+						player.shield_timer > 0.0,
+						player.nitro_timer > 0.0,
+						player.current_lap
+					)
 		_resolve_car_collisions()
 		_update_race_positions()
 		_update_homing_bolts(delta)
@@ -145,6 +167,9 @@ func _resolve_car_collisions() -> void:
 	for hp in human_players:
 		if is_instance_valid(hp):
 			cars.append(hp)
+	for rc in remote_cars.values():
+		if is_instance_valid(rc):
+			cars.append(rc)
 	for ai in rivals:
 		if is_instance_valid(ai):
 			cars.append(ai)
@@ -262,6 +287,9 @@ func _update_race_positions() -> void:
 	for hp in human_players:
 		if is_instance_valid(hp):
 			racers.append(hp)
+	for rc in remote_cars.values():
+		if is_instance_valid(rc):
+			racers.append(rc)
 	for ai in rivals:
 		if is_instance_valid(ai):
 			racers.append(ai)
@@ -363,7 +391,7 @@ func _spawn_racers() -> void:
 	var eq_spec: Dictionary = GameState.get_equipped_car_spec()
 	var phys: Dictionary = CarDatabase.to_physics_params(eq_spec)
 
-	var is_custom_mode := (GameState.game_mode == "QUICK_RACE" or GameState.game_mode == "SPLIT_SCREEN")
+	var is_custom_mode := (GameState.game_mode == "QUICK_RACE" or GameState.game_mode == "SPLIT_SCREEN" or GameState.game_mode == "LAN")
 	var ai_spd_mult := GameState.get_ai_speed_multiplier() if is_custom_mode else 1.0
 	var race_laps := GameState.custom_laps if is_custom_mode else 3
 
@@ -384,7 +412,8 @@ func _spawn_racers() -> void:
 	player.damage_mult = float(phys["damage_mult"])
 	player.headlights_enabled = (GameState.selected_time_of_day == "NIGHT")
 	add_child(player)
-	player.set_spawn_transform(track.spawn_transforms[0])
+	var my_slot := NetworkManager.get_my_spawn_slot() if (GameState.game_mode == "LAN" and NetworkManager.is_lan_active) else 0
+	player.set_spawn_transform(track.spawn_transforms[clampi(my_slot, 0, track.spawn_transforms.size() - 1)])
 	if not track.enable_powerups:
 		player.powerup_slots = ["", "", ""]
 		player.call("_update_bumper_hud")
@@ -416,6 +445,27 @@ func _spawn_racers() -> void:
 		add_child(boss)
 		boss.setup(track.path, track.spawn_transforms[1], 3.4, b_spec["color"], str(ev.get("boss_name", "BOSS")), player)
 		rivals.append(boss)
+	elif GameState.game_mode == "LAN" and NetworkManager.is_lan_active:
+		# PC-to-PC LAN Race: Spawn all remote peers + graceful disconnect listeners!
+		var my_id := NetworkManager.get_my_peer_id()
+		for pid in NetworkManager.players.keys():
+			if int(pid) == my_id:
+				continue
+			var pinfo: Dictionary = NetworkManager.players[pid]
+			var r_spec: Dictionary = CarDatabase.get_car(str(pinfo.get("car_id", "kora_swift")))
+			var c_arr: Array = pinfo.get("color", [0.12, 0.44, 0.92])
+			var r_col := Color(float(c_arr[0]), float(c_arr[1]), float(c_arr[2])) if c_arr.size() >= 3 else Color(0.12, 0.44, 0.92)
+			var r_slot := clampi(int(pinfo.get("slot", 1)), 0, track.spawn_transforms.size() - 1)
+			var rc := RemoteCar.new()
+			rc.name = "RemoteCar_%d" % int(pid)
+			add_child(rc)
+			rc.setup(int(pid), str(pinfo.get("name", "Pilote")), str(r_spec.get("model", "res://assets/car/sport_car.glb")), r_col, track.spawn_transforms[r_slot])
+			remote_cars[int(pid)] = rc
+
+		NetworkManager.remote_state_received.connect(_on_lan_remote_state)
+		NetworkManager.remote_weapon_received.connect(_on_lan_remote_weapon)
+		NetworkManager.player_left_race.connect(_on_lan_player_left)
+		NetworkManager.host_disconnected.connect(_on_lan_host_disconnected)
 	elif GameState.game_mode == "SPLIT_SCREEN":
 		# 2 to 4 Local Players Split-Screen (2P = Top/Bottom, 3P/4P = 2x2 Grid!) + Configurable AI Rivals!
 		var p_count := clampi(GameState.local_player_count, 2, 4)
@@ -426,6 +476,9 @@ func _spawn_racers() -> void:
 			Color(0.95, 0.68, 0.12),
 		]
 		for p_i in range(1, p_count):
+			var p_cid: String = GameState.player_car_ids[p_i] if p_i < GameState.player_car_ids.size() else str(eq_spec["id"])
+			var p_spec := CarDatabase.get_car(p_cid)
+			var p_phys := CarDatabase.to_physics_params(p_spec)
 			var p_car := ArcadeCar.new()
 			p_car.name = "Player%dCar" % (p_i + 1)
 			p_car.player_index = p_i
@@ -436,11 +489,11 @@ func _spawn_racers() -> void:
 			p_car.track_ref = track
 			p_car.track_half_width = track.track_width * 0.5
 			p_car.paint_color = p_colors[p_i]
-			p_car.model_path = str(eq_spec.get("model", "res://assets/car/sport_car.glb"))
-			p_car.max_speed_ms = float(phys["max_speed_ms"])
-			p_car.engine_accel = float(phys["engine_accel"])
-			p_car.max_lateral_g = float(phys["max_lateral_g"])
-			p_car.damage_mult = float(phys["damage_mult"])
+			p_car.model_path = str(p_spec.get("model", "res://assets/car/sport_car.glb"))
+			p_car.max_speed_ms = float(p_phys["max_speed_ms"])
+			p_car.engine_accel = float(p_phys["engine_accel"])
+			p_car.max_lateral_g = float(p_phys["max_lateral_g"])
+			p_car.damage_mult = float(p_phys["damage_mult"])
 			p_car.headlights_enabled = (GameState.selected_time_of_day == "NIGHT")
 			add_child(p_car)
 			p_car.set_spawn_transform(track.spawn_transforms[p_i])
@@ -542,6 +595,46 @@ func _on_hud_restart() -> void:
 
 
 func _on_hud_menu() -> void:
+	get_tree().paused = false
+	if NetworkManager.is_lan_active:
+		NetworkManager.leave_session(false)
+	get_tree().change_scene_to_file("res://scenes/menu.tscn")
+
+
+func _on_lan_remote_state(peer_id: int, state: Dictionary) -> void:
+	if remote_cars.has(peer_id) and is_instance_valid(remote_cars[peer_id]):
+		(remote_cars[peer_id] as RemoteCar).apply_network_state(state)
+
+
+func _on_lan_remote_weapon(peer_id: int, weapon_type: String, origin: Vector3, is_rear: bool) -> void:
+	if not remote_cars.has(peer_id) or not is_instance_valid(remote_cars[peer_id]):
+		return
+	var rc: Node3D = remote_cars[peer_id]
+	match weapon_type:
+		"SHOCKWAVE": _on_shockwave(rc)
+		"LIGHTNING": _on_lightning(rc, player, is_rear)
+		"MINE": _on_mine_dropped(origin, rc)
+
+
+func _on_lan_player_left(peer_id: int, player_name: String) -> void:
+	# Graceful mid-race disconnect: remove disconnected car cleanly & keep race running!
+	if remote_cars.has(peer_id):
+		var rc: Node = remote_cars[peer_id]
+		remote_cars.erase(peer_id)
+		if is_instance_valid(rc):
+			rc.queue_free()
+	if hud:
+		hud.set_countdown_text("%s DÉCONNECTÉ" % player_name.to_upper(), Color(0.95, 0.72, 0.22))
+		await get_tree().create_timer(2.0).timeout
+		if is_instance_valid(hud) and not race_is_finished:
+			hud.set_countdown_text("")
+
+
+func _on_lan_host_disconnected(reason: String) -> void:
+	# Graceful host-drop recovery: notify player cleanly & return to menu without crash!
+	if hud:
+		hud.set_countdown_text(reason.to_upper(), Color(1.0, 0.30, 0.24))
+	await get_tree().create_timer(2.2).timeout
 	get_tree().paused = false
 	get_tree().change_scene_to_file("res://scenes/menu.tscn")
 
@@ -782,6 +875,8 @@ func _run_blur_start_countdown() -> void:
 # ==============================================================================
 
 func _on_shockwave(caster: Node3D) -> void:
+	if caster == player and GameState.game_mode == "LAN" and NetworkManager.is_lan_active:
+		NetworkManager.send_local_weapon_event("SHOCKWAVE", caster.global_position, false)
 	var origin := caster.global_position
 
 	# 1. Fresnel Plasma Energy Dome attached to caster!

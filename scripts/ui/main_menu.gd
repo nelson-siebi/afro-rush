@@ -20,7 +20,7 @@ const PAINT_SWATCHES := [
 	{"name": "Anthracite", "color": Color(0.28, 0.32, 0.38)},
 ]
 
-enum Page { HOME, CAREER, CIRCUITS, RACE_SETUP, GARAGE, PROFILE, SETTINGS }
+enum Page { HOME, CAREER, CIRCUITS, RACE_SETUP, LAN, GARAGE, PROFILE, SETTINGS }
 
 
 class TrackPreviewMap extends Control:
@@ -171,11 +171,26 @@ var setup_mode_btns: Dictionary = {}
 var setup_pad_status_lbl: Label
 var player_dev_rows: Array[Control] = []
 var player_dev_btns: Array[Button] = []
+var player_car_btns: Array[Button] = []
 
 # Intro & Policies Sequence refs
 var intro_overlay: Control = null
 var waiting_policy_accept: bool = false
 var is_loading_race: bool = false
+
+# LAN Browser & Lobby refs
+var lan_browser_view: Control
+var lan_lobby_view: Control
+var lan_hosts_list: VBoxContainer
+var lan_status_lbl: Label
+var lan_players_list: VBoxContainer
+var lan_lobby_title_lbl: Label
+var lan_cfg_track_btn: Button
+var lan_cfg_tod_btn: Button
+var lan_cfg_laps_btn: Button
+var lan_cfg_pwr_btn: Button
+var lan_launch_btn: Button
+var lan_wait_lbl: Label
 
 # Controls Remapping refs
 var settings_main_cols: Control
@@ -232,6 +247,7 @@ func _ready() -> void:
 	_build_ui_shell()
 	_spawn_showroom_car(preview_car_id)
 	_apply_showroom_sky_for_selected_track()
+	_connect_network_signals()
 	_switch_page(Page.HOME, false)
 
 	if not GameState.intro_shown:
@@ -248,6 +264,14 @@ func _ready() -> void:
 			match args[idx + 1].to_lower():
 				"circuits": _switch_page(Page.CIRCUITS, false)
 				"setup": _switch_page(Page.RACE_SETUP, false)
+				"setup4p":
+					GameState.game_mode = "SPLIT_SCREEN"
+					GameState.local_player_count = 4
+					_switch_page(Page.RACE_SETUP, false)
+				"lan": _switch_page(Page.LAN, false)
+				"lan_host":
+					_switch_page(Page.LAN, false)
+					_on_lan_host_pressed()
 				"policies": _play_studio_intro(true)
 				"garage": _switch_page(Page.GARAGE, false)
 				"career": _switch_page(Page.CAREER, false)
@@ -274,7 +298,7 @@ func _process(delta: float) -> void:
 			target_dist = 6.2; target_h = 1.58; look_x = 1.15
 		Page.GARAGE:
 			target_dist = 5.3; target_h = 1.56; look_x = 0.45
-		Page.CAREER, Page.CIRCUITS, Page.RACE_SETUP, Page.PROFILE, Page.SETTINGS:
+		Page.CAREER, Page.CIRCUITS, Page.RACE_SETUP, Page.LAN, Page.PROFILE, Page.SETTINGS:
 			target_dist = 7.2; target_h = 2.10; look_x = 0.0
 
 	cam_dist = lerpf(cam_dist, target_dist, minf(1.0, delta * 4.2))
@@ -481,10 +505,10 @@ func _build_ui_shell() -> void:
 	ui_layer.add_child(top_bar)
 
 	var th := HBoxContainer.new()
-	th.add_theme_constant_override("separation", 24)
+	th.add_theme_constant_override("separation", 12)
 	top_bar.add_child(th)
 
-	th.add_child(_make_logo_rect(Vector2(142, 32)))
+	th.add_child(_make_logo_rect(Vector2(126, 28)))
 
 	var tab_row := HBoxContainer.new()
 	tab_row.add_theme_constant_override("separation", 4)
@@ -495,12 +519,15 @@ func _build_ui_shell() -> void:
 		[Page.HOME, "ACCUEIL"],
 		[Page.CAREER, "CARRIÈRE"],
 		[Page.CIRCUITS, "CIRCUITS"],
+		[Page.LAN, "LAN"],
 		[Page.GARAGE, "GARAGE"],
 		[Page.PROFILE, "PROFIL"],
 		[Page.SETTINGS, "PARAMÈTRES"],
 	]
 	for td in tab_defs:
 		var tb := LuzorTheme.make_nav_tab(td[1])
+		tb.custom_minimum_size = Vector2(78, 36)
+		tb.add_theme_font_size_override("font_size", 12)
 		tb.pressed.connect(_switch_page.bind(td[0], true))
 		tab_row.add_child(tb)
 		nav_tabs[td[0]] = tb
@@ -531,6 +558,7 @@ func _build_ui_shell() -> void:
 	pages[Page.CAREER] = _build_page_career()
 	pages[Page.CIRCUITS] = _build_page_circuits()
 	pages[Page.RACE_SETUP] = _build_page_race_setup()
+	pages[Page.LAN] = _build_page_lan()
 	pages[Page.GARAGE] = _build_page_garage()
 	pages[Page.PROFILE] = _build_page_profile()
 	pages[Page.SETTINGS] = _build_page_settings()
@@ -838,6 +866,7 @@ func _build_page_circuits() -> Control:
 	rv.add_child(preview_desc_lbl)
 
 	preview_specs_lbl = Label.new()
+	preview_specs_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	preview_specs_lbl.add_theme_font_size_override("font_size", 11)
 	preview_specs_lbl.add_theme_color_override("font_color", LuzorTheme.COL_TEXT)
 	rv.add_child(preview_specs_lbl)
@@ -950,21 +979,27 @@ func _build_page_race_setup() -> Control:
 
 	player_dev_rows.clear()
 	player_dev_btns.clear()
-	var p_names := ["JOUEUR 1 (ROUGE)", "JOUEUR 2 (VERT)", "JOUEUR 3 (BLEU)", "JOUEUR 4 (OR)"]
+	player_car_btns.clear()
+	var p_names := ["J1 (ROUGE)", "J2 (VERT)", "J3 (BLEU)", "J4 (OR)"]
 	for pi in range(4):
 		var prow := HBoxContainer.new()
-		prow.add_theme_constant_override("separation", 12)
+		prow.add_theme_constant_override("separation", 8)
 		lv.add_child(prow)
 		var pl := Label.new()
 		pl.text = p_names[pi]
-		pl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		pl.add_theme_font_size_override("font_size", 13)
+		pl.custom_minimum_size = Vector2(92, 0)
+		pl.add_theme_font_size_override("font_size", 12)
 		pl.add_theme_color_override("font_color", LuzorTheme.COL_TEXT)
 		prow.add_child(pl)
-		var pb := LuzorTheme.make_glass_button("", Vector2(215, 36), 11)
+		var cb := LuzorTheme.make_glass_button("", Vector2(180, 36), 11)
+		cb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		cb.pressed.connect(_on_cycle_player_car.bind(pi))
+		prow.add_child(cb)
+		var pb := LuzorTheme.make_glass_button("", Vector2(185, 36), 11)
 		pb.pressed.connect(_on_cycle_player_device.bind(pi))
 		prow.add_child(pb)
 		player_dev_rows.append(prow)
+		player_car_btns.append(cb)
 		player_dev_btns.append(pb)
 
 	# RIGHT COLUMN: RACE RULES (AI COUNT, AI LEVEL, POWERUPS, LAPS)
@@ -1509,7 +1544,14 @@ func _switch_page(page: Page, play_sound: bool = true) -> void:
 		var is_active: bool = (k == page) or (k == Page.CIRCUITS and page == Page.RACE_SETUP)
 		LuzorTheme.set_nav_tab_active(nav_tabs[k] as Button, is_active)
 
-	frosted_bg.visible = (page == Page.CAREER or page == Page.CIRCUITS or page == Page.RACE_SETUP or page == Page.PROFILE or page == Page.SETTINGS)
+	frosted_bg.visible = (page == Page.CAREER or page == Page.CIRCUITS or page == Page.RACE_SETUP or page == Page.LAN or page == Page.PROFILE or page == Page.SETTINGS)
+
+	if page == Page.LAN:
+		if not NetworkManager.is_lan_active:
+			NetworkManager.start_lan_discovery()
+		_refresh_lan_page()
+	else:
+		NetworkManager.stop_lan_discovery()
 
 	if page == Page.GARAGE:
 		preview_car_id = GameState.equipped_car_id
@@ -1606,7 +1648,8 @@ func _refresh_circuits_page() -> void:
 		if GameState.best_times.has(GameState.selected_track_id):
 			var s: float = float(GameState.best_times[GameState.selected_track_id])
 			rec = "RECORD %02d:%05.2f" % [int(s / 60.0), fmod(s, 60.0)]
-		preview_specs_lbl.text = "SURFACE : %s   •   %s   •   %s" % [surf, fork, rec]
+		var m_tit := str(spec.get("music_title", "Thème LUZOR")).to_upper()
+		preview_specs_lbl.text = "%s  •  %s  •  BO : %s  •  %s" % [surf, fork, m_tit, rec]
 
 	if custom_row:
 		var show_custom := (GameState.game_mode != "TIME_TRIAL")
@@ -1713,8 +1756,22 @@ func _on_select_track(tid: String) -> void:
 	GameState.selected_time_of_day = t_spec["default_time"]
 	GameState.save_profile()
 	_apply_showroom_sky_for_selected_track()
+	_apply_menu_music_for_track(t_spec)
 	_refresh_circuits_page()
 	_refresh_home_summary()
+
+
+func _apply_menu_music_for_track(t_spec: Dictionary) -> void:
+	if music_player == null:
+		return
+	var m_path: String = str(t_spec.get("music", ""))
+	if m_path != "" and ResourceLoader.exists(m_path):
+		var new_s := load(m_path) as AudioStream
+		if new_s and music_player.stream != new_s:
+			if new_s is AudioStreamWAV:
+				(new_s as AudioStreamWAV).loop_mode = AudioStreamWAV.LOOP_FORWARD
+			music_player.stream = new_s
+			music_player.play()
 
 
 func _on_set_time_of_day(tod: String) -> void:
@@ -1986,6 +2043,12 @@ func _on_cycle_player_device(p_idx: int) -> void:
 	_refresh_race_setup_page()
 
 
+func _on_cycle_player_car(p_idx: int) -> void:
+	_play_ui_sfx(SFX_CLICK)
+	GameState.cycle_player_car(p_idx)
+	_refresh_race_setup_page()
+
+
 func _refresh_race_setup_page() -> void:
 	var spec: Dictionary = TrackDatabase.get_track(GameState.selected_track_id)
 	var tod := "NUIT" if GameState.selected_time_of_day == "NIGHT" else "JOUR"
@@ -2006,6 +2069,9 @@ func _refresh_race_setup_page() -> void:
 		if pi < p_cnt:
 			var dev: String = "AUTO" if (p_cnt == 1) else GameState.player_devices[pi]
 			player_dev_btns[pi].text = GameState.device_display_name(dev)
+			var cid: String = GameState.equipped_car_id if (pi == 0 and p_cnt == 1) else GameState.player_car_ids[pi]
+			var cspec: Dictionary = CarDatabase.get_car(cid)
+			player_car_btns[pi].text = str(cspec["name"]).to_upper()
 
 	if custom_row:
 		var show_rules := (GameState.game_mode != "TIME_TRIAL")
@@ -2090,4 +2156,399 @@ func _launch_race_with_loader() -> void:
 
 
 func _on_quit_pressed() -> void:
+	NetworkManager.leave_session(false)
 	get_tree().quit()
+
+
+# ==============================================================================
+# PAGE 2C : MULTIJOUEUR LAN (Auto-Découverte Zéro IP + Salon + Gestion Déconnexions)
+# ==============================================================================
+func _build_page_lan() -> Control:
+	var root := _make_page_root()
+
+	var main_v := VBoxContainer.new()
+	main_v.set_anchors_preset(Control.PRESET_FULL_RECT)
+	main_v.offset_left = 56; main_v.offset_right = -56
+	main_v.offset_top = 14; main_v.offset_bottom = -18
+	main_v.add_theme_constant_override("separation", 14)
+	root.add_child(main_v)
+
+	var hdr := HBoxContainer.new()
+	main_v.add_child(hdr)
+	var tit := Label.new()
+	tit.text = "MULTIJOUEUR PC À PC (LAN)"
+	tit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tit.add_theme_font_size_override("font_size", 22)
+	tit.add_theme_color_override("font_color", Color.WHITE)
+	hdr.add_child(tit)
+
+	lan_status_lbl = Label.new()
+	lan_status_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	lan_status_lbl.add_theme_font_size_override("font_size", 12)
+	lan_status_lbl.add_theme_color_override("font_color", LuzorTheme.COL_MUTED)
+	hdr.add_child(lan_status_lbl)
+
+	# --- VIEW 1: AUTO-DISCOVERY BROWSER (ZERO IP TYPING!) ---
+	lan_browser_view = VBoxContainer.new()
+	lan_browser_view.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	(lan_browser_view as VBoxContainer).add_theme_constant_override("separation", 16)
+	main_v.add_child(lan_browser_view)
+
+	var list_card := PanelContainer.new()
+	list_card.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	list_card.add_theme_stylebox_override("panel", LuzorTheme.make_glass_panel(false, 0.50, 14, 24))
+	lan_browser_view.add_child(list_card)
+
+	var lv := VBoxContainer.new()
+	lv.add_theme_constant_override("separation", 12)
+	list_card.add_child(lv)
+
+	var sub := Label.new()
+	sub.text = "PARTIES DÉTECTÉES AUTOMATIQUEMENT SUR LE RÉSEAU LOCAL (WI-FI / ETHERNET)"
+	sub.add_theme_font_size_override("font_size", 11)
+	sub.add_theme_color_override("font_color", LuzorTheme.COL_MUTED)
+	lv.add_child(sub)
+	lv.add_child(LuzorTheme.make_hairline())
+
+	var sc := ScrollContainer.new()
+	sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	lv.add_child(sc)
+
+	lan_hosts_list = VBoxContainer.new()
+	lan_hosts_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lan_hosts_list.add_theme_constant_override("separation", 10)
+	sc.add_child(lan_hosts_list)
+
+	var b_bar := HBoxContainer.new()
+	b_bar.add_theme_constant_override("separation", 12)
+	lan_browser_view.add_child(b_bar)
+
+	var ref_b := LuzorTheme.make_glass_button("ACTUALISER LA RECHERCHE", Vector2(220, 44), 12)
+	ref_b.pressed.connect(_on_lan_refresh_pressed)
+	b_bar.add_child(ref_b)
+
+	var sp_b := Control.new()
+	sp_b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b_bar.add_child(sp_b)
+
+	var host_b := LuzorTheme.make_primary_cta("HÉBERGER UNE PARTIE LAN", Vector2(260, 46), 13)
+	host_b.pressed.connect(_on_lan_host_pressed)
+	b_bar.add_child(host_b)
+
+	# --- VIEW 2: ACTIVE LAN LOBBY ---
+	lan_lobby_view = VBoxContainer.new()
+	lan_lobby_view.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	(lan_lobby_view as VBoxContainer).add_theme_constant_override("separation", 16)
+	lan_lobby_view.visible = false
+	main_v.add_child(lan_lobby_view)
+
+	var cols := HBoxContainer.new()
+	cols.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	cols.add_theme_constant_override("separation", 22)
+	lan_lobby_view.add_child(cols)
+
+	var p_card := PanelContainer.new()
+	p_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	p_card.add_theme_stylebox_override("panel", LuzorTheme.make_glass_panel(false, 0.50, 14, 24))
+	cols.add_child(p_card)
+
+	var pv := VBoxContainer.new()
+	pv.add_theme_constant_override("separation", 12)
+	p_card.add_child(pv)
+
+	lan_lobby_title_lbl = Label.new()
+	lan_lobby_title_lbl.text = "SALON LAN"
+	lan_lobby_title_lbl.add_theme_font_size_override("font_size", 14)
+	lan_lobby_title_lbl.add_theme_color_override("font_color", Color.WHITE)
+	pv.add_child(lan_lobby_title_lbl)
+	pv.add_child(LuzorTheme.make_hairline())
+
+	lan_players_list = VBoxContainer.new()
+	lan_players_list.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	lan_players_list.add_theme_constant_override("separation", 8)
+	pv.add_child(lan_players_list)
+
+	var c_card := PanelContainer.new()
+	c_card.custom_minimum_size = Vector2(360, 0)
+	c_card.add_theme_stylebox_override("panel", LuzorTheme.make_glass_panel(false, 0.50, 14, 24))
+	cols.add_child(c_card)
+
+	var cv := VBoxContainer.new()
+	cv.add_theme_constant_override("separation", 12)
+	c_card.add_child(cv)
+
+	var ch := Label.new()
+	ch.text = "PARAMÈTRES DU SALON"
+	ch.add_theme_font_size_override("font_size", 12)
+	ch.add_theme_color_override("font_color", LuzorTheme.COL_MUTED)
+	cv.add_child(ch)
+	cv.add_child(LuzorTheme.make_hairline())
+
+	lan_cfg_track_btn = LuzorTheme.make_glass_button("", Vector2(0, 42), 12)
+	lan_cfg_track_btn.pressed.connect(_on_lan_cycle_track)
+	cv.add_child(lan_cfg_track_btn)
+
+	lan_cfg_tod_btn = LuzorTheme.make_glass_button("", Vector2(0, 42), 12)
+	lan_cfg_tod_btn.pressed.connect(_on_lan_toggle_tod)
+	cv.add_child(lan_cfg_tod_btn)
+
+	lan_cfg_laps_btn = LuzorTheme.make_glass_button("", Vector2(0, 42), 12)
+	lan_cfg_laps_btn.pressed.connect(_on_lan_cycle_laps)
+	cv.add_child(lan_cfg_laps_btn)
+
+	lan_cfg_pwr_btn = LuzorTheme.make_glass_button("", Vector2(0, 42), 12)
+	lan_cfg_pwr_btn.pressed.connect(_on_lan_toggle_pwr)
+	cv.add_child(lan_cfg_pwr_btn)
+
+	var l_bar := HBoxContainer.new()
+	l_bar.add_theme_constant_override("separation", 12)
+	lan_lobby_view.add_child(l_bar)
+
+	var leave_b := LuzorTheme.make_glass_button("QUITTER LE SALON", Vector2(200, 44), 12)
+	leave_b.pressed.connect(_on_lan_leave_pressed)
+	l_bar.add_child(leave_b)
+
+	var sp_l := Control.new()
+	sp_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	l_bar.add_child(sp_l)
+
+	lan_wait_lbl = Label.new()
+	lan_wait_lbl.text = "En attente du lancement par l'hôte..."
+	lan_wait_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	lan_wait_lbl.add_theme_font_size_override("font_size", 13)
+	lan_wait_lbl.add_theme_color_override("font_color", LuzorTheme.COL_MUTED)
+	l_bar.add_child(lan_wait_lbl)
+
+	lan_launch_btn = LuzorTheme.make_primary_cta("LANCER LA COURSE LAN", Vector2(250, 46), 13)
+	lan_launch_btn.pressed.connect(_on_lan_launch_pressed)
+	l_bar.add_child(lan_launch_btn)
+
+	return root
+
+
+func _connect_network_signals() -> void:
+	if not NetworkManager.lan_hosts_updated.is_connected(_on_lan_hosts_updated):
+		NetworkManager.lan_hosts_updated.connect(_on_lan_hosts_updated)
+	if not NetworkManager.lobby_updated.is_connected(_on_lan_lobby_updated):
+		NetworkManager.lobby_updated.connect(_on_lan_lobby_updated)
+	if not NetworkManager.connected_to_lobby.is_connected(_on_lan_connected_to_lobby):
+		NetworkManager.connected_to_lobby.connect(_on_lan_connected_to_lobby)
+	if not NetworkManager.connection_error.is_connected(_on_lan_error):
+		NetworkManager.connection_error.connect(_on_lan_error)
+	if not NetworkManager.host_disconnected.is_connected(_on_lan_host_disconnected):
+		NetworkManager.host_disconnected.connect(_on_lan_host_disconnected)
+	if not NetworkManager.race_launch_requested.is_connected(_on_lan_race_launch):
+		NetworkManager.race_launch_requested.connect(_on_lan_race_launch)
+
+
+func _refresh_lan_page() -> void:
+	if lan_browser_view == null or lan_lobby_view == null:
+		return
+	var in_lobby := NetworkManager.is_lan_active
+	lan_browser_view.visible = not in_lobby
+	lan_lobby_view.visible = in_lobby
+	if not in_lobby:
+		_on_lan_hosts_updated(NetworkManager.get_discovered_hosts_list())
+	else:
+		_on_lan_lobby_updated(NetworkManager.players, NetworkManager.session_config)
+
+
+func _on_lan_hosts_updated(hosts: Array) -> void:
+	if lan_hosts_list == null:
+		return
+	for ch in lan_hosts_list.get_children():
+		ch.queue_free()
+	if hosts.is_empty():
+		var emp := Label.new()
+		emp.text = "Recherche automatique en cours sur le réseau local...\nAucune partie hébergée détectée pour le moment. Cliquez sur « HÉBERGER UNE PARTIE LAN » sur le premier PC."
+		emp.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		emp.add_theme_font_size_override("font_size", 13)
+		emp.add_theme_color_override("font_color", LuzorTheme.COL_MUTED)
+		lan_hosts_list.add_child(emp)
+		if lan_status_lbl and not NetworkManager.is_lan_active:
+			lan_status_lbl.text = "Écoute LAN active (détection automatique)"
+		return
+
+	if lan_status_lbl:
+		lan_status_lbl.text = "%d partie(s) détectée(s) sur le réseau" % hosts.size()
+	for h in hosts:
+		var row_card := PanelContainer.new()
+		row_card.add_theme_stylebox_override("panel", LuzorTheme.make_glass_panel(false, 0.42, 10, 14))
+		lan_hosts_list.add_child(row_card)
+		var rh := HBoxContainer.new()
+		rh.add_theme_constant_override("separation", 14)
+		row_card.add_child(rh)
+
+		var info_v := VBoxContainer.new()
+		info_v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		rh.add_child(info_v)
+
+		var h_name := Label.new()
+		h_name.text = "SALON DE %s" % str(h.get("host_name", "HÔTE")).to_upper()
+		h_name.add_theme_font_size_override("font_size", 15)
+		h_name.add_theme_color_override("font_color", Color.WHITE)
+		info_v.add_child(h_name)
+
+		var h_sub := Label.new()
+		h_sub.text = "%s  •  %d / %d joueurs" % [str(h.get("track_name", "Circuit")), int(h.get("players", 1)), int(h.get("max_players", 6))]
+		h_sub.add_theme_font_size_override("font_size", 12)
+		h_sub.add_theme_color_override("font_color", LuzorTheme.COL_MUTED)
+		info_v.add_child(h_sub)
+
+		var join_b := LuzorTheme.make_primary_cta("REJOINDRE", Vector2(145, 38), 12)
+		join_b.pressed.connect(_on_lan_join_pressed.bind(str(h.get("ip", "")), int(h.get("port", NetworkManager.GAME_PORT))))
+		rh.add_child(join_b)
+
+
+func _on_lan_refresh_pressed() -> void:
+	_play_ui_sfx(SFX_CLICK)
+	NetworkManager.start_lan_discovery()
+	if lan_status_lbl:
+		lan_status_lbl.text = "Recherche relancée..."
+
+
+func _on_lan_host_pressed() -> void:
+	_play_ui_sfx(SFX_CONFIRM)
+	if NetworkManager.host_lan_game():
+		if lan_status_lbl:
+			lan_status_lbl.text = "Salon ouvert — visible automatiquement par les autres PC du réseau"
+		_refresh_lan_page()
+
+
+func _on_lan_join_pressed(ip: String, port: int) -> void:
+	_play_ui_sfx(SFX_CONFIRM)
+	if lan_status_lbl:
+		lan_status_lbl.text = "Connexion au salon en cours..."
+	NetworkManager.join_lan_game(ip, port)
+
+
+func _on_lan_connected_to_lobby() -> void:
+	_play_ui_sfx(SFX_CONFIRM)
+	if lan_status_lbl:
+		lan_status_lbl.text = "Connecté au salon LAN"
+	_refresh_lan_page()
+
+
+func _on_lan_error(reason: String) -> void:
+	if lan_status_lbl:
+		lan_status_lbl.text = reason
+	NetworkManager.start_lan_discovery()
+	_refresh_lan_page()
+
+
+func _on_lan_host_disconnected(reason: String) -> void:
+	if lan_status_lbl:
+		lan_status_lbl.text = reason
+	NetworkManager.start_lan_discovery()
+	_refresh_lan_page()
+
+
+func _on_lan_leave_pressed() -> void:
+	_play_ui_sfx(SFX_CLICK)
+	NetworkManager.leave_session(false)
+	NetworkManager.start_lan_discovery()
+	if lan_status_lbl:
+		lan_status_lbl.text = "Salon quitté"
+	_refresh_lan_page()
+
+
+func _on_lan_lobby_updated(p_dict: Dictionary, cfg: Dictionary) -> void:
+	if lan_players_list == null:
+		return
+	if lan_lobby_title_lbl:
+		lan_lobby_title_lbl.text = "PILOTES DANS LE SALON (%d / %d)" % [p_dict.size(), NetworkManager.MAX_PLAYERS]
+	for ch in lan_players_list.get_children():
+		ch.queue_free()
+	var ids: Array = p_dict.keys()
+	ids.sort()
+	for pid in ids:
+		var pinfo: Dictionary = p_dict[pid]
+		var cspec: Dictionary = CarDatabase.get_car(str(pinfo.get("car_id", "kora_swift")))
+		var row := PanelContainer.new()
+		row.add_theme_stylebox_override("panel", LuzorTheme.make_glass_panel(int(pid) == 1, 0.38, 8, 12))
+		lan_players_list.add_child(row)
+		var rh := HBoxContainer.new()
+		row.add_child(rh)
+		var nl := Label.new()
+		nl.text = str(pinfo.get("name", "Pilote")).to_upper()
+		nl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		nl.add_theme_font_size_override("font_size", 13)
+		nl.add_theme_color_override("font_color", Color.WHITE)
+		rh.add_child(nl)
+		var cl := Label.new()
+		cl.text = "%s  •  %s" % [str(cspec["name"]).to_upper(), "HÔTE" if int(pid) == 1 else "PRÊT"]
+		cl.add_theme_font_size_override("font_size", 11)
+		cl.add_theme_color_override("font_color", LuzorTheme.COL_MUTED)
+		rh.add_child(cl)
+
+	var tspec: Dictionary = TrackDatabase.get_track(str(cfg.get("track_id", "douala_port")))
+	var is_h := NetworkManager.is_host
+	if lan_cfg_track_btn:
+		lan_cfg_track_btn.text = "CIRCUIT : %s" % str(tspec["name"]).to_upper()
+		lan_cfg_track_btn.disabled = not is_h
+	if lan_cfg_tod_btn:
+		lan_cfg_tod_btn.text = "AMBIANCE : %s" % ("NUIT NÉON" if str(cfg.get("time_of_day", "DAY")) == "NIGHT" else "JOUR")
+		lan_cfg_tod_btn.disabled = not is_h
+	if lan_cfg_laps_btn:
+		lan_cfg_laps_btn.text = "TOURS : %d" % int(cfg.get("laps", 3))
+		lan_cfg_laps_btn.disabled = not is_h
+	if lan_cfg_pwr_btn:
+		lan_cfg_pwr_btn.text = "POUVOIRS : %s" % ("ACTIVÉS" if bool(cfg.get("powerups", true)) else "DÉSACTIVÉS")
+		lan_cfg_pwr_btn.disabled = not is_h
+	if lan_launch_btn:
+		lan_launch_btn.visible = is_h
+	if lan_wait_lbl:
+		lan_wait_lbl.visible = not is_h
+
+
+func _on_lan_cycle_track() -> void:
+	if not NetworkManager.is_host:
+		return
+	_play_ui_sfx(SFX_CLICK)
+	var cur := str(NetworkManager.session_config.get("track_id", "douala_port"))
+	var idx := 0
+	for i in range(TrackDatabase.TRACKS.size()):
+		if str(TrackDatabase.TRACKS[i]["id"]) == cur:
+			idx = i
+			break
+	var nxt: Dictionary = TrackDatabase.TRACKS[(idx + 1) % TrackDatabase.TRACKS.size()]
+	var c := NetworkManager.session_config
+	NetworkManager.update_host_config(str(nxt["id"]), str(nxt["default_time"]), int(c["laps"]), bool(c["powerups"]), int(c["ai_count"]), str(c["ai_diff"]))
+
+
+func _on_lan_toggle_tod() -> void:
+	if not NetworkManager.is_host:
+		return
+	_play_ui_sfx(SFX_CLICK)
+	var c := NetworkManager.session_config
+	var nt := "NIGHT" if str(c["time_of_day"]) == "DAY" else "DAY"
+	NetworkManager.update_host_config(str(c["track_id"]), nt, int(c["laps"]), bool(c["powerups"]), int(c["ai_count"]), str(c["ai_diff"]))
+
+
+func _on_lan_cycle_laps() -> void:
+	if not NetworkManager.is_host:
+		return
+	_play_ui_sfx(SFX_CLICK)
+	var c := NetworkManager.session_config
+	var nl := 3 if int(c["laps"]) == 1 else (5 if int(c["laps"]) == 3 else 1)
+	NetworkManager.update_host_config(str(c["track_id"]), str(c["time_of_day"]), nl, bool(c["powerups"]), int(c["ai_count"]), str(c["ai_diff"]))
+
+
+func _on_lan_toggle_pwr() -> void:
+	if not NetworkManager.is_host:
+		return
+	_play_ui_sfx(SFX_CLICK)
+	var c := NetworkManager.session_config
+	NetworkManager.update_host_config(str(c["track_id"]), str(c["time_of_day"]), int(c["laps"]), not bool(c["powerups"]), int(c["ai_count"]), str(c["ai_diff"]))
+
+
+func _on_lan_launch_pressed() -> void:
+	if not NetworkManager.is_host:
+		return
+	_play_ui_sfx(SFX_CONFIRM)
+	NetworkManager.host_start_race()
+
+
+func _on_lan_race_launch() -> void:
+	if not is_loading_race:
+		_launch_race_with_loader()

@@ -18,6 +18,7 @@ var selected_time_of_day: String = "DAY" # "DAY" or "NIGHT"
 var game_mode: String = "QUICK_RACE" # "QUICK_RACE", "CAREER", "TIME_TRIAL", "SPLIT_SCREEN"
 var local_player_count: int = 1 # 1, 2, 3, or 4 local players!
 var player_devices: Array[String] = ["KB1", "KB2", "JOY0", "JOY1"] # KB1, KB2, JOY0..JOY3
+var player_car_ids: Array[String] = ["kora_swift", "kora_thunder_v8", "neon_kaze_spectre", "vantor_gt_s"]
 var custom_ai_count: int = 5 # 0 (Sans IA), 2, 4, 5
 var custom_ai_difficulty: String = "NORMAL" # "EASY", "NORMAL", "PRO"
 var custom_powerups_enabled: bool = true
@@ -410,6 +411,22 @@ func cycle_player_device(p_idx: int) -> void:
 	var opts := ["KB1", "KB2", "JOY0", "JOY1", "JOY2", "JOY3"]
 	var cur := opts.find(player_devices[p_idx])
 	player_devices[p_idx] = opts[(cur + 1) % opts.size()]
+	save_profile()
+
+
+func cycle_player_car(p_idx: int) -> void:
+	if p_idx < 0 or p_idx >= player_car_ids.size():
+		return
+	var cur_id := equipped_car_id if p_idx == 0 else player_car_ids[p_idx]
+	var cur_idx := 0
+	for i in range(CarDatabase.CARS.size()):
+		if str(CarDatabase.CARS[i]["id"]) == cur_id:
+			cur_idx = i
+			break
+	var next_id := str(CarDatabase.CARS[(cur_idx + 1) % CarDatabase.CARS.size()]["id"])
+	player_car_ids[p_idx] = next_id
+	if p_idx == 0 and is_car_owned(next_id):
+		equipped_car_id = next_id
 	save_profile()
 
 

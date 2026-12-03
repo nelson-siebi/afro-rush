@@ -120,12 +120,12 @@ var long_accel_s: float = 0.0
 var prev_gear_idx: int = 0
 var shift_dip: float = 0.0
 
-var powerup_slots: Array[String] = ["SHOCKWAVE", "LIGHTNING", "NITRO"]
+var powerup_slots: Array[String] = ["", "", ""]
 var active_slot: int = 0
 var nitro_timer: float = 0.0
 var shield_timer: float = 0.0
 var health: float = 100.0
-var nitro_gauge: float = 55.0
+var nitro_gauge: float = 0.0
 
 var current_lap: int = 1
 var total_laps: int = 3
@@ -178,6 +178,12 @@ func _ready() -> void:
 	bumper_mats = built["bumper_mats"]
 	bumper_label = built.get("bumper_label") as Label3D
 	add_child(visuals)
+
+	if drift_particles and GameState.selected_track_id == "savane_nord":
+		var pm := drift_particles.process_material as ParticleProcessMaterial
+		if pm:
+			pm.color = Color(0.76, 0.44, 0.24, 0.65)
+		max_lateral_g *= 0.86
 
 	if headlights_enabled:
 		for hx: float in [-0.66, 0.66]:
@@ -507,19 +513,15 @@ func _physics_process(delta: float) -> void:
 			_reset_to_safe()
 		return
 
-	# Power-up & Boost triggers (Forward [E] or Rear Tactical Fire [V] / Brake+E)
+	# Power-up trigger (Forward [E] or Rear Tactical Fire [V] / Brake+E) — NEVER triggers free turbo when empty!
 	if inp["fire_just"] or inp["rear_fire_just"]:
-		var is_rear := bool(inp["rear_fire_just"]) or (brk > 0.5 and powerup_slots[active_slot] == "LIGHTNING")
 		if powerup_slots[active_slot] != "":
+			var is_rear := bool(inp["rear_fire_just"]) or (brk > 0.5 and powerup_slots[active_slot] == "LIGHTNING")
 			_activate_powerup(is_rear)
-		elif nitro_gauge >= 25.0 and nitro_timer <= 0.0:
-			nitro_gauge -= 25.0
-			nitro_timer = 2.0
-			cam_jolt += Vector3(0, 0.06, 0.22)
-			_play_sfx(SFX_NITRO)
 
-	if inp["boost_just"] and nitro_gauge >= 22.0 and nitro_timer <= 0.0:
-		nitro_gauge -= 22.0
+	# Dedicated Drift-Nitro Boost button [Shift / Y] only when drift nitro gauge is charged!
+	if inp["boost_just"] and nitro_gauge >= 25.0 and nitro_timer <= 0.0:
+		nitro_gauge -= 25.0
 		nitro_timer = 1.9
 		cam_jolt += Vector3(0, 0.06, 0.22)
 		_play_sfx(SFX_NITRO)
@@ -569,7 +571,8 @@ func _physics_process(delta: float) -> void:
 		drift_duration = 0.0
 
 	if drift_particles:
-		drift_particles.emitting = is_drifting
+		var is_dirt := (GameState.selected_track_id == "savane_nord")
+		drift_particles.emitting = is_drifting or (is_dirt and abs_speed > 8.5)
 
 	# Slipstream behind rivals
 	var slipstream_bonus := 0.0

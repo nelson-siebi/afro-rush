@@ -1,6 +1,8 @@
 extends CanvasLayer
 class_name RaceHUD
 
+const LuzorTheme = preload("res://scripts/ui/luzor_theme.gd")
+
 signal resume_requested()
 signal restart_requested()
 signal menu_requested()
@@ -52,8 +54,8 @@ class MinimapControl extends Control:
 	func _draw() -> void:
 		var center := size * 0.5
 		var radius := minf(size.x, size.y) * 0.46
-		draw_circle(center, radius, Color(0.10, 0.15, 0.22, 0.65))
-		draw_arc(center, radius, 0.0, TAU, 64, Color(0.24, 0.70, 1.0, 0.88), 2.2, true)
+		draw_circle(center, radius, Color(0.04, 0.05, 0.08, 0.72))
+		draw_arc(center, radius, 0.0, TAU, 64, Color(1.0, 1.0, 1.0, 0.14), 1.5, true)
 
 		if hud_ref == null or hud_ref.track_curve == null:
 			return
@@ -80,17 +82,17 @@ class MinimapControl extends Control:
 			var p2 := Vector2(pts_3d[i].x, pts_3d[i].z)
 			poly.append(center + (p2 - mid) * scale_f)
 		poly.append(poly[0])
-		draw_polyline(poly, Color(0.96, 0.56, 0.18, 0.92), 3.5, true)
+		draw_polyline(poly, Color(0.92, 0.94, 0.98, 0.85), 3.0, true)
 
 		for ai in hud_ref.rival_nodes:
 			if is_instance_valid(ai):
 				var rp := center + (Vector2(ai.global_position.x, ai.global_position.z) - mid) * scale_f
-				draw_circle(rp, 4.0, Color(0.96, 0.45, 0.15))
+				draw_circle(rp, 3.6, Color(0.75, 0.80, 0.88, 0.85))
 
 		if is_instance_valid(hud_ref.player_node):
 			var pp := center + (Vector2(hud_ref.player_node.global_position.x, hud_ref.player_node.global_position.z) - mid) * scale_f
-			draw_circle(pp, 5.5, Color.WHITE)
-			draw_arc(pp, 5.5, 0, TAU, 16, Color(0.08, 0.08, 0.08), 1.5)
+			draw_circle(pp, 5.2, Color(0.14, 0.90, 0.30))
+			draw_arc(pp, 5.2, 0, TAU, 16, Color.WHITE, 1.4)
 
 
 class LockReticleControl extends Control:
@@ -137,22 +139,14 @@ void fragment() {
 	speed_fx_rect.material = smat
 	add_child(speed_fx_rect)
 
-	var glass_style := StyleBoxFlat.new()
-	glass_style.bg_color = Color(0.10, 0.14, 0.22, 0.68)
-	glass_style.border_color = Color(0.28, 0.72, 1.0, 0.68)
-	glass_style.set_border_width_all(1)
-	glass_style.set_corner_radius_all(10)
-	glass_style.content_margin_left = 14
-	glass_style.content_margin_right = 14
-	glass_style.content_margin_top = 8
-	glass_style.content_margin_bottom = 8
+	var glass_style := LuzorTheme.make_glass_panel(false, 0.62, 12, 14)
 
-	# 1. TOP-LEFT BLUR PANEL: Position
+	# 1. TOP-LEFT LUZOR PANEL: Position
 	var left_box := PanelContainer.new()
-	left_box.offset_left = 30
-	left_box.offset_top = 24
-	left_box.offset_right = 205
-	left_box.offset_bottom = 128
+	left_box.offset_left = 28
+	left_box.offset_top = 22
+	left_box.offset_right = 196
+	left_box.offset_bottom = 122
 	left_box.add_theme_stylebox_override("panel", glass_style)
 	add_child(left_box)
 
@@ -161,8 +155,8 @@ void fragment() {
 
 	var pos_title := Label.new()
 	pos_title.text = "POSITION"
-	pos_title.add_theme_font_size_override("font_size", 13)
-	pos_title.add_theme_color_override("font_color", Color(0.32, 0.78, 1.0))
+	pos_title.add_theme_font_size_override("font_size", 11)
+	pos_title.add_theme_color_override("font_color", LuzorTheme.COL_MUTED)
 	lv.add_child(pos_title)
 
 	var pos_row := HBoxContainer.new()
@@ -189,15 +183,7 @@ void fragment() {
 	mirror_frame.offset_top = 20
 	mirror_frame.offset_right = 220
 	mirror_frame.offset_bottom = 112
-	var m_style := StyleBoxFlat.new()
-	m_style.bg_color = Color(0.05, 0.06, 0.08, 0.95)
-	m_style.border_color = Color(0.25, 0.68, 0.98, 0.85)
-	m_style.set_border_width_all(3)
-	m_style.set_corner_radius_all(12)
-	m_style.content_margin_left = 4
-	m_style.content_margin_right = 4
-	m_style.content_margin_top = 4
-	m_style.content_margin_bottom = 4
+	var m_style := LuzorTheme.make_glass_panel(false, 0.82, 10, 4)
 	mirror_frame.add_theme_stylebox_override("panel", m_style)
 	add_child(mirror_frame)
 
@@ -270,8 +256,8 @@ void fragment() {
 
 	var t_lbl := Label.new()
 	t_lbl.text = "TOUR "
-	t_lbl.add_theme_font_size_override("font_size", 12)
-	t_lbl.add_theme_color_override("font_color", Color(0.32, 0.78, 1.0))
+	t_lbl.add_theme_font_size_override("font_size", 11)
+	t_lbl.add_theme_color_override("font_color", LuzorTheme.COL_MUTED)
 	lap_row.add_child(t_lbl)
 
 	lap_val_label = Label.new()
@@ -318,17 +304,15 @@ void fragment() {
 		rpm_segments.append(rseg)
 
 	var nitro_lbl := Label.new()
-	nitro_lbl.text = "NITRO DRIFT"
+	nitro_lbl.text = "NITRO"
 	nitro_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	nitro_lbl.add_theme_font_size_override("font_size", 10)
-	nitro_lbl.add_theme_color_override("font_color", Color(1.0, 0.56, 0.15))
+	nitro_lbl.add_theme_color_override("font_color", LuzorTheme.COL_MUTED)
 	rv.add_child(nitro_lbl)
 
-	nitro_bar = ProgressBar.new()
-	nitro_bar.max_value = 100.0
+	nitro_bar = LuzorTheme.make_progress_bar(100.0)
 	nitro_bar.value = 55.0
-	nitro_bar.show_percentage = false
-	nitro_bar.custom_minimum_size = Vector2(106, 8)
+	nitro_bar.custom_minimum_size = Vector2(106, 6)
 	rv.add_child(nitro_bar)
 
 	# 4. BOTTOM-CENTER PRO 3-SLOT POWERUP DECK + ACTIVE BUFF TIMERS
@@ -475,7 +459,7 @@ void fragment() {
 	wrong_way_label.offset_left = -200
 	wrong_way_label.offset_right = 200
 	wrong_way_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	wrong_way_label.text = "⚠ SENS INVERSE"
+	wrong_way_label.text = "SENS INVERSE"
 	wrong_way_label.visible = false
 	wrong_way_label.add_theme_font_size_override("font_size", 28)
 	wrong_way_label.add_theme_color_override("font_color", Color(1.0, 0.22, 0.22))
@@ -489,7 +473,7 @@ void fragment() {
 	damage_warn_label.offset_left = -220
 	damage_warn_label.offset_right = 220
 	damage_warn_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	damage_warn_label.text = "⚠ CHÂSSIS ENDOMMAGÉ"
+	damage_warn_label.text = "CHÂSSIS ENDOMMAGÉ"
 	damage_warn_label.visible = false
 	damage_warn_label.add_theme_font_size_override("font_size", 18)
 	damage_warn_label.add_theme_color_override("font_color", Color(1.0, 0.35, 0.15))
@@ -503,7 +487,7 @@ void fragment() {
 	missile_warn_label.offset_left = -260
 	missile_warn_label.offset_right = 260
 	missile_warn_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	missile_warn_label.text = "⚠ ALERTE ÉCLAIR — ACTIVEZ BOUCLIER !"
+	missile_warn_label.text = "ALERTE ORBE — ACTIVEZ BOUCLIER"
 	missile_warn_label.visible = false
 	missile_warn_label.add_theme_font_size_override("font_size", 20)
 	missile_warn_label.add_theme_color_override("font_color", Color(1.0, 0.20, 0.30))
@@ -528,34 +512,13 @@ void fragment() {
 
 
 func _make_overlay_btn(txt: String, col: Color) -> Button:
-	var b := Button.new()
-	b.text = txt
-	b.custom_minimum_size = Vector2(280, 48)
-	b.add_theme_font_size_override("font_size", 17)
-	b.add_theme_color_override("font_color", Color.WHITE)
-	var st := StyleBoxFlat.new()
-	st.bg_color = Color(col.r * 0.30, col.g * 0.30, col.b * 0.30, 0.92)
-	st.border_color = col
-	st.set_border_width_all(2)
-	st.set_corner_radius_all(10)
-	var h := st.duplicate() as StyleBoxFlat
-	h.bg_color = Color(col.r * 0.58, col.g * 0.58, col.b * 0.58, 0.98)
-	b.add_theme_stylebox_override("normal", st)
-	b.add_theme_stylebox_override("hover", h)
-	b.add_theme_stylebox_override("pressed", h)
-	return b
+	if col.g > 0.65:
+		return LuzorTheme.make_primary_cta(txt, Vector2(280, 46), 14)
+	return LuzorTheme.make_glass_button(txt, Vector2(280, 44), 13)
 
 
 func _build_pause_and_results_overlays() -> void:
-	var card_st := StyleBoxFlat.new()
-	card_st.bg_color = Color(0.06, 0.08, 0.13, 0.94)
-	card_st.border_color = Color(1.0, 0.48, 0.12, 0.90)
-	card_st.set_border_width_all(2)
-	card_st.set_corner_radius_all(14)
-	card_st.content_margin_left = 28
-	card_st.content_margin_right = 28
-	card_st.content_margin_top = 24
-	card_st.content_margin_bottom = 24
+	var card_st := LuzorTheme.make_glass_panel(false, 0.88, 16, 32)
 
 	# 1. PAUSE OVERLAY
 	pause_overlay = ColorRect.new()
@@ -755,7 +718,8 @@ func update_hud(
 ) -> void:
 	pos_big_label.text = str(race_pos)
 	pos_total_label.text = " / %d" % total_racers
-	lap_val_label.text = "%d/3" % mini(lap, 3)
+	var max_l := int(player_node.get("total_laps")) if is_instance_valid(player_node) else 3
+	lap_val_label.text = "%d/%d" % [mini(lap, max_l), max_l]
 	speed_val_label.text = "%d" % int(round(speed_kmh))
 	gear_val_label.text = gear_label
 	nitro_bar.value = nitro_gauge
@@ -788,7 +752,7 @@ func update_hud(
 	nitro_buff_box.visible = nitro_ratio > 0.01
 	nitro_buff_bar.value = nitro_ratio * 100.0
 
-	# 3-Slot Powerup Deck
+	# 3-Slot Powerup Deck (Monochrome smoked-glass cards, crisp white active slot!)
 	for i in range(3):
 		var item := slots[i] if i < slots.size() else ""
 		var is_sel := (i == active_slot)
@@ -797,17 +761,19 @@ func update_hud(
 			slot_name_labels[i].text = "VIDE"
 			slot_name_labels[i].add_theme_color_override("font_color", Color(0.42, 0.48, 0.56))
 			slot_role_labels[i].text = ""
-			st.bg_color = Color(0.06, 0.09, 0.14, 0.62)
-			st.border_color = Color(0.32, 0.46, 0.62, 0.65) if is_sel else Color(0.22, 0.28, 0.36, 0.35)
-			st.set_border_width_all(2 if is_sel else 1)
+			st.bg_color = Color(0.06, 0.08, 0.11, 0.72 if is_sel else 0.50)
+			st.border_color = Color(1.0, 1.0, 1.0, 0.22 if is_sel else 0.08)
+			st.set_border_width_all(1)
 		else:
 			var pcol := PowerupPickup.type_color(item)
 			slot_name_labels[i].text = PowerupPickup.display_name(item)
-			slot_name_labels[i].add_theme_color_override("font_color", pcol.lightened(0.35) if is_sel else pcol)
+			slot_name_labels[i].add_theme_color_override("font_color", Color(0.05, 0.06, 0.09) if is_sel else pcol.lightened(0.25))
 			slot_role_labels[i].text = _powerup_role(item)
-			st.bg_color = Color(pcol.r * 0.24, pcol.g * 0.24, pcol.b * 0.24, 0.88 if is_sel else 0.62)
-			st.border_color = pcol.lightened(0.25) if is_sel else Color(pcol.r, pcol.g, pcol.b, 0.45)
-			st.set_border_width_all(3 if is_sel else 1)
+			slot_role_labels[i].add_theme_color_override("font_color", Color(0.20, 0.24, 0.30) if is_sel else LuzorTheme.COL_MUTED)
+			slot_key_labels[i].add_theme_color_override("font_color", Color(0.20, 0.24, 0.30) if is_sel else LuzorTheme.COL_SUBTLE)
+			st.bg_color = Color(0.94, 0.96, 0.98, 0.95) if is_sel else Color(0.05, 0.07, 0.10, 0.68)
+			st.border_color = Color(1.0, 1.0, 1.0, 0.0) if is_sel else Color(1.0, 1.0, 1.0, 0.10)
+			st.set_border_width_all(1)
 
 	# Target Lock-On Reticle
 	if locked_target != null and is_instance_valid(locked_target) and is_instance_valid(player_node):
