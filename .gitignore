@@ -6,6 +6,16 @@
 docs_et_references/*.mp4
 docs_et_references/*.mkv
 docs_et_references/latest_preview.png
+assets/car/gt_supercar_proto.glb
+assets/car/gt_supercar_proto.glb.import
+# Photoscanned trees exceeding GitHub 100MB single-file limit (use Git LFS later)
+assets/environment/props/jacaranda_tree/
+assets/environment/props/island_tree_01/
+assets/car/gt_supercar_proto.glb
+assets/car/gt_supercar_proto.glb.import
+# Photoscanned trees exceeding GitHub 100MB single-file limit (use Git LFS later)
+assets/environment/props/jacaranda_tree/
+assets/environment/props/island_tree_01/
 
 # OS files
 .DS_Store

@@ -4,6 +4,7 @@ class_name AICar
 @export var base_speed: float = 35.8
 @export var lane_offset: float = 0.0
 @export var paint_color: Color = Color(0.12, 0.35, 0.85)
+@export var model_path: String = "res://assets/car/sport_car.glb"
 @export var driver_name: String = "Rival"
 
 const CAR_HALF_WIDTH := 1.02
@@ -22,15 +23,25 @@ var steer_pivots: Dictionary = {}
 var brake_mats: Array[StandardMaterial3D] = []
 var wall_sparks: GPUParticles3D
 var damage_smoke: GPUParticles3D
+var shield_mesh: MeshInstance3D
 var tag_label: Label3D
+var engine_sfx_3d: AudioStreamPlayer3D
+var personality: String = "CONSISTENT" # "AGGRESSIVE", "DEFENSIVE", "CONSISTENT"
+var shield_timer: float = 0.0
+var shield_cooldown: float = 0.0
+
+const SFX_ENGINE = preload("res://assets/audio/packs/vehicles/real_engine_loop.wav")
 
 var yaw_angle: float = 0.0
 var road_pitch: float = 0.0
+var visual_roll: float = 0.0
 var forward_speed: float = 0.0
 var knockback_vel: Vector3 = Vector3.ZERO
 var vertical_pop_y: float = 0.0
 var vertical_pop_vel: float = 0.0
 var spin_vel_yaw: float = 0.0
+var impact_yaw_vel: float = 0.0
+var body_mass: float = 1.05
 var dynamic_lane: float = 0.0
 
 var health: float = 100.0
@@ -53,13 +64,14 @@ func _ready() -> void:
 	col.position = Vector3(0.0, 0.78, 0.0)
 	add_child(col)
 
-	var built := CarMeshFactory.build_car_visuals(paint_color, false)
+	var built := CarMeshFactory.build_car_visuals(paint_color, false, model_path)
 	visuals = built["root"]
 	wheel_pivots = built["wheel_pivots"]
 	steer_pivots = built["steer_pivots"]
 	brake_mats = built["brake_mats"]
 	wall_sparks = built["wall_sparks"]
 	damage_smoke = built["damage_smoke"]
+	shield_mesh = built["shield"]
 	add_child(visuals)
 
 	tag_label = Label3D.new()
@@ -72,6 +84,8 @@ func _ready() -> void:
 	tag_label.outline_modulate = Color(0.04, 0.06, 0.10, 0.9)
 	add_child(tag_label)
 	_refresh_tag()
+
+	engine_sfx_3d = AudioUtils.make_3d_loop_player(self, SFX_ENGINE, "Engine", -14.0, 48.0)
 
 
 func setup(path_node: Path3D, start_xf: Transform3D, lane: float, color: Color, d_name: String, p_ref: Node3D) -> void:
@@ -92,17 +106,28 @@ func get_planar_velocity() -> Vector3:
 	return fwd * forward_speed + Vector3(knockback_vel.x, 0.0, knockback_vel.z)
 
 
-func apply_collision_response(push_offset: Vector3, delta_vel: Vector3, yaw_kick: float, spark_side: float) -> void:
-	global_position += push_offset
+func get_yaw_rate() -> float:
+	return spin_vel_yaw + impact_yaw_vel
+
+
+func apply_collision_response(push_offset: Vector3, delta_vel: Vector3, yaw_vel_kick: float, intensity: float, contact_world: Vector3, _rub_speed: float) -> void:
+	global_position += Vector3(push_offset.x, 0.0, push_offset.z)
 	var fwd := Vector3(-sin(yaw_angle), 0.0, -cos(yaw_angle))
-	forward_speed += delta_vel.dot(fwd) * 0.55
-	var lat_comp := delta_vel - fwd * delta_vel.dot(fwd)
-	knockback_vel += lat_comp * 0.85
-	yaw_angle += yaw_kick
-	if wall_sparks and delta_vel.length() > 2.0:
-		wall_sparks.position = Vector3(spark_side * 0.96, 0.45, 0.0)
+	var right := Vector3(cos(yaw_angle), 0.0, -sin(yaw_angle))
+	forward_speed += delta_vel.dot(fwd) * 0.78
+	var lat_push := delta_vel.dot(right)
+	knockback_vel += right * lat_push * 0.85
+	dynamic_lane = clampf(dynamic_lane + lat_push * 0.18 + push_offset.dot(right) * 0.65, -track_half_width + 1.8, track_half_width - 1.8)
+	impact_yaw_vel = clampf(impact_yaw_vel + yaw_vel_kick * 0.65, -2.8, 2.8)
+	visual_roll = clampf(visual_roll - lat_push * 0.015, -0.15, 0.15)
+	if wall_sparks and intensity > 0.8:
+		var local_c := global_transform.affine_inverse() * contact_world
+		wall_sparks.position = Vector3(clampf(local_c.x, -1.0, 1.0), 0.45, clampf(local_c.z, -2.1, 2.1))
 		wall_sparks.emitting = true
 		spark_flash_timer = 0.22
+	if intensity > 4.5:
+		health = maxf(0.0, health - intensity * 0.60)
+		_refresh_tag()
 
 
 func _refresh_tag() -> void:
@@ -137,10 +162,18 @@ func _physics_process(delta: float) -> void:
 		smoke_timer = maxf(0.0, smoke_timer - delta)
 	if spark_flash_timer > 0.0:
 		spark_flash_timer = maxf(0.0, spark_flash_timer - delta)
+	if shield_timer > 0.0:
+		shield_timer = maxf(0.0, shield_timer - delta)
+	if shield_cooldown > 0.0:
+		shield_cooldown = maxf(0.0, shield_cooldown - delta)
+	if shield_mesh:
+		shield_mesh.visible = shield_timer > 0.0
 	if damage_smoke:
 		damage_smoke.emitting = health < 50.0 or smoke_timer > 0.0 or wrecked_timer > 0.0
 
-	knockback_vel = knockback_vel.move_toward(Vector3.ZERO, delta * 16.0)
+	knockback_vel = knockback_vel.lerp(Vector3.ZERO, minf(1.0, delta * 3.8))
+	impact_yaw_vel = lerpf(impact_yaw_vel, 0.0, minf(1.0, delta * 4.2))
+	yaw_angle += impact_yaw_vel * delta
 
 	# Airborne pop physics when hit by Mine / Bolt!
 	if vertical_pop_y > 0.0 or vertical_pop_vel != 0.0:
@@ -202,13 +235,20 @@ func _physics_process(delta: float) -> void:
 				# Shift smoothly to opposite side to overtake cleanly!
 				desired_lane = -4.2 if other_lane >= 0.0 else 4.2
 				break
+	# Keep AI cleanly in Left or Right lane inside any Split-Route fork!
+	var parent_track := track_path.get_parent() if track_path else null
+	if parent_track and parent_track.has_method("get_split_island_half_width"):
+		var ihw: float = float(parent_track.call("get_split_island_half_width", closest))
+		if ihw > 0.2:
+			var safe_fork := ihw + CAR_HALF_WIDTH + 1.4
+			desired_lane = safe_fork if lane_offset >= 0.0 else -safe_fork
 	dynamic_lane = move_toward(dynamic_lane, desired_lane, delta * 4.5)
 
 	# Competitive Pack Rubber-Banding
 	var pace_mult := 1.0
 	if is_instance_valid(player_ref) and "current_lap" in player_ref:
-		var p_off := fmod(curve.get_closest_offset(player_ref.global_position) - TrackBuilder.START_LINE_OFFSET + total_len * 1.5, total_len)
-		var a_off := fmod(closest - TrackBuilder.START_LINE_OFFSET + total_len * 1.5, total_len)
+		var p_off := fposmod(curve.get_closest_offset(player_ref.global_position) - TrackBuilder.START_LINE_OFFSET, total_len)
+		var a_off := fposmod(closest - TrackBuilder.START_LINE_OFFSET, total_len)
 		var p_prog := float(player_ref.get("current_lap")) * total_len + p_off
 		var a_prog := float(current_lap) * total_len + a_off
 		var lead := a_prog - p_prog
@@ -230,17 +270,24 @@ func _physics_process(delta: float) -> void:
 	var dir := to_target.normalized()
 
 	var target_yaw := atan2(-dir.x, -dir.z)
-	yaw_angle = lerp_angle(yaw_angle, target_yaw, minf(1.0, delta * 5.8))
+	yaw_angle = lerp_angle(yaw_angle, target_yaw, minf(1.0, delta * 4.2))
 
 	var corner_sharpness := 1.0 - clampf(absf(r_fwd.dot(t_fwd)), 0.0, 1.0)
 	var target_spd := base_speed * pace_mult * lerpf(1.0, 0.85, clampf(corner_sharpness * 3.0, 0.0, 1.0))
-	forward_speed = move_toward(forward_speed, target_spd, 16.5 * delta)
+	forward_speed = move_toward(forward_speed, target_spd, 8.2 * delta)
 
 	fwd_vec = Vector3(-sin(yaw_angle), 0.0, -cos(yaw_angle))
 	var move_v := fwd_vec * forward_speed + Vector3(knockback_vel.x, 0.0, knockback_vel.z)
 	global_position += move_v * delta
 
+	visual_roll = lerpf(visual_roll, 0.0, delta * 6.0)
 	_clamp_to_road(cur_xf, ahead_xf, r_fwd, r_right, delta)
+
+	if engine_sfx_3d:
+		var spd_ratio := clampf(forward_speed / base_speed, 0.0, 1.3)
+		engine_sfx_3d.pitch_scale = lerpf(0.65, 1.35, spd_ratio)
+		var target_vol := lerpf(-24.0, -4.0, clampf(forward_speed / 12.0, 0.0, 1.0))
+		engine_sfx_3d.volume_db = lerpf(engine_sfx_3d.volume_db, target_vol, delta * 8.0)
 
 	for key in wheel_pivots.keys():
 		(wheel_pivots[key] as Node3D).rotate_x(-forward_speed * delta / 0.34)
@@ -261,7 +308,7 @@ func _clamp_to_road(cur_xf: Transform3D, ahead_xf: Transform3D, _r_fwd: Vector3,
 	var slope_vec := (ahead_xf.origin - cur_xf.origin).normalized()
 	road_pitch = lerpf(road_pitch, asin(clampf(slope_vec.y, -0.4, 0.4)), delta * 10.0)
 	global_position.y = cur_xf.origin.y + 0.02 + vertical_pop_y
-	var tilt_roll := clampf(spin_vel_yaw * 0.04, -0.25, 0.25)
+	var tilt_roll := clampf(spin_vel_yaw * 0.04 + visual_roll, -0.25, 0.25)
 	global_transform.basis = Basis.from_euler(Vector3(road_pitch + vertical_pop_y * 0.08, yaw_angle, tilt_roll))
 
 
@@ -272,8 +319,22 @@ func on_checkpoint_entered(idx: int, total_cp: int) -> void:
 			current_lap += 1
 
 
+func activate_shield(dur: float = 5.5) -> void:
+	if shield_cooldown > 0.0 or wrecked_timer > 0.0:
+		return
+	shield_timer = dur
+	shield_cooldown = 16.0
+
+
 func take_weapon_hit(damage: float, world_impulse: Vector3, yaw_spin: float, stun_dur: float = 1.15) -> void:
 	if wrecked_timer > 0.0:
+		return
+	if shield_timer > 0.0:
+		shield_timer = 0.0
+		spark_flash_timer = 0.45
+		if wall_sparks:
+			wall_sparks.position = Vector3(0, 0.7, 0)
+			wall_sparks.emitting = true
 		return
 	health = maxf(0.0, health - damage)
 	smoke_timer = 2.4

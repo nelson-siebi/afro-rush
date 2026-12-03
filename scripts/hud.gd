@@ -1,17 +1,45 @@
 extends CanvasLayer
 class_name RaceHUD
 
+signal resume_requested()
+signal restart_requested()
+signal menu_requested()
+
+var pause_overlay: ColorRect
+var results_overlay: ColorRect
+var res_rank_lbl: Label
+var res_time_lbl: Label
+var res_rewards_lbl: Label
+var res_level_lbl: Label
+
 var pos_big_label: Label
 var pos_total_label: Label
 var lap_val_label: Label
 var speed_val_label: Label
+var gear_val_label: Label
+var rpm_segments: Array[ColorRect] = []
 var countdown_label: Label
 var wrong_way_label: Label
+var damage_warn_label: Label
+var missile_warn_label: Label
 var nitro_bar: ProgressBar
 var health_segments: Array[ColorRect] = []
 var mirror_viewport: SubViewport
 var minimap_drawer: Control
 var speed_fx_rect: ColorRect
+
+# Pro 3-Slot Powerup Deck + Active Buff Timers + Target Lock-On Reticle
+var slot_panels: Array[PanelContainer] = []
+var slot_styles: Array[StyleBoxFlat] = []
+var slot_name_labels: Array[Label] = []
+var slot_role_labels: Array[Label] = []
+var slot_key_labels: Array[Label] = []
+var shield_buff_box: HBoxContainer
+var shield_buff_bar: ProgressBar
+var nitro_buff_box: HBoxContainer
+var nitro_buff_bar: ProgressBar
+var lock_reticle: Control
+var lock_label: Label
 
 var track_curve: Curve3D
 var player_node: Node3D
@@ -65,7 +93,27 @@ class MinimapControl extends Control:
 			draw_arc(pp, 5.5, 0, TAU, 16, Color(0.08, 0.08, 0.08), 1.5)
 
 
+class LockReticleControl extends Control:
+	func _draw() -> void:
+		var c := size * 0.5
+		var r := 24.0
+		var col := Color(0.15, 0.95, 1.0, 0.95)
+		draw_arc(c, r, 0.0, TAU, 32, col, 2.2, true)
+		# 4 crisp corner brackets
+		var b := 30.0
+		var l := 10.0
+		draw_line(c + Vector2(-b, -b), c + Vector2(-b + l, -b), col, 2.5)
+		draw_line(c + Vector2(-b, -b), c + Vector2(-b, -b + l), col, 2.5)
+		draw_line(c + Vector2(b, -b), c + Vector2(b - l, -b), col, 2.5)
+		draw_line(c + Vector2(b, -b), c + Vector2(b, -b + l), col, 2.5)
+		draw_line(c + Vector2(-b, b), c + Vector2(-b + l, b), col, 2.5)
+		draw_line(c + Vector2(-b, b), c + Vector2(-b, b - l), col, 2.5)
+		draw_line(c + Vector2(b, b), c + Vector2(b - l, b), col, 2.5)
+		draw_line(c + Vector2(b, b), c + Vector2(b, b - l), col, 2.5)
+
+
 func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
 	speed_fx_rect = ColorRect.new()
 	speed_fx_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
 	speed_fx_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -76,8 +124,12 @@ uniform float intensity : hint_range(0.0, 1.0) = 0.0;
 void fragment() {
 	vec2 uv = UV - vec2(0.5);
 	float dist = length(uv) * 1.45;
-	float vig = smoothstep(0.55, 1.15, dist) * intensity * 0.40;
-	COLOR = vec4(0.02, 0.04, 0.08, vig);
+	float angle = atan(uv.y, uv.x);
+	float streak = pow(0.5 + 0.5 * sin(angle * 36.0 + TIME * 18.0) * cos(angle * 19.0 - TIME * 12.0), 4.0);
+	float edge = smoothstep(0.52, 1.10, dist);
+	float vig = edge * intensity * 0.30;
+	float lines = edge * streak * intensity * 0.22;
+	COLOR = vec4(mix(vec3(0.02, 0.04, 0.08), vec3(0.75, 0.88, 1.0), lines * 3.0), clamp(vig + lines, 0.0, 0.55));
 }
 """
 	var smat := ShaderMaterial.new()
@@ -86,7 +138,7 @@ void fragment() {
 	add_child(speed_fx_rect)
 
 	var glass_style := StyleBoxFlat.new()
-	glass_style.bg_color = Color(0.14, 0.20, 0.28, 0.64)
+	glass_style.bg_color = Color(0.10, 0.14, 0.22, 0.68)
 	glass_style.border_color = Color(0.28, 0.72, 1.0, 0.68)
 	glass_style.set_border_width_all(1)
 	glass_style.set_corner_radius_all(10)
@@ -97,10 +149,10 @@ void fragment() {
 
 	# 1. TOP-LEFT BLUR PANEL: Position
 	var left_box := PanelContainer.new()
-	left_box.offset_left = 34
-	left_box.offset_top = 26
-	left_box.offset_right = 215
-	left_box.offset_bottom = 132
+	left_box.offset_left = 30
+	left_box.offset_top = 24
+	left_box.offset_right = 205
+	left_box.offset_bottom = 128
 	left_box.add_theme_stylebox_override("panel", glass_style)
 	add_child(left_box)
 
@@ -108,8 +160,8 @@ void fragment() {
 	left_box.add_child(lv)
 
 	var pos_title := Label.new()
-	pos_title.text = "Position"
-	pos_title.add_theme_font_size_override("font_size", 15)
+	pos_title.text = "POSITION"
+	pos_title.add_theme_font_size_override("font_size", 13)
 	pos_title.add_theme_color_override("font_color", Color(0.32, 0.78, 1.0))
 	lv.add_child(pos_title)
 
@@ -129,14 +181,14 @@ void fragment() {
 	pos_total_label.add_theme_color_override("font_color", Color(0.85, 0.9, 0.95))
 	pos_row.add_child(pos_total_label)
 
-	# 2. TOP-CENTER LIVE REAR-VIEW MIRROR (Optimized 360x72 SubViewport!) + 5 GREEN HEALTH LEDS
+	# 2. TOP-CENTER LIVE REAR-VIEW MIRROR + 5 HEALTH LEDS
 	var mirror_frame := PanelContainer.new()
 	mirror_frame.anchor_left = 0.5
 	mirror_frame.anchor_right = 0.5
 	mirror_frame.offset_left = -220
-	mirror_frame.offset_top = 22
+	mirror_frame.offset_top = 20
 	mirror_frame.offset_right = 220
-	mirror_frame.offset_bottom = 114
+	mirror_frame.offset_bottom = 112
 	var m_style := StyleBoxFlat.new()
 	m_style.bg_color = Color(0.05, 0.06, 0.08, 0.95)
 	m_style.border_color = Color(0.25, 0.68, 0.98, 0.85)
@@ -156,17 +208,17 @@ void fragment() {
 
 	mirror_viewport = SubViewport.new()
 	mirror_viewport.size = Vector2i(280, 56)
-	mirror_viewport.positional_shadow_atlas_size = 0 # Zero shadow overhead in rear-view mirror!
+	mirror_viewport.positional_shadow_atlas_size = 0
 	mirror_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	svc.add_child(mirror_viewport)
 
 	var health_tab := PanelContainer.new()
 	health_tab.anchor_left = 0.5
 	health_tab.anchor_right = 0.5
-	health_tab.offset_left = -46
-	health_tab.offset_top = 112
-	health_tab.offset_right = 46
-	health_tab.offset_bottom = 134
+	health_tab.offset_left = -52
+	health_tab.offset_top = 110
+	health_tab.offset_right = 52
+	health_tab.offset_bottom = 132
 	var h_style := StyleBoxFlat.new()
 	h_style.bg_color = Color(0.06, 0.08, 0.1, 0.95)
 	h_style.set_corner_radius_all(6)
@@ -182,24 +234,24 @@ void fragment() {
 	health_tab.add_child(h_hbox)
 	for i in range(5):
 		var seg := ColorRect.new()
-		seg.custom_minimum_size = Vector2(11, 13)
+		seg.custom_minimum_size = Vector2(13, 13)
 		seg.color = Color(0.22, 1.0, 0.42)
 		h_hbox.add_child(seg)
 		health_segments.append(seg)
 
-	# 3. TOP-RIGHT CIRCULAR MINIMAP + TOURS, KM/H & NITRO BAR
+	# 3. TOP-RIGHT CIRCULAR MINIMAP + TOURS, VITESSE, RAPPORT & COMPTE-TOURS RPM
 	var right_box := PanelContainer.new()
 	right_box.anchor_left = 1.0
 	right_box.anchor_right = 1.0
-	right_box.offset_left = -255
-	right_box.offset_top = 26
-	right_box.offset_right = -30
-	right_box.offset_bottom = 186
+	right_box.offset_left = -295
+	right_box.offset_top = 24
+	right_box.offset_right = -28
+	right_box.offset_bottom = 205
 	right_box.add_theme_stylebox_override("panel", glass_style)
 	add_child(right_box)
 
 	var rh := HBoxContainer.new()
-	rh.add_theme_constant_override("separation", 10)
+	rh.add_theme_constant_override("separation", 12)
 	right_box.add_child(rh)
 
 	minimap_drawer = MinimapControl.new()
@@ -209,44 +261,195 @@ void fragment() {
 
 	var rv := VBoxContainer.new()
 	rv.alignment = BoxContainer.ALIGNMENT_CENTER
+	rv.add_theme_constant_override("separation", 2)
 	rh.add_child(rv)
 
+	var lap_row := HBoxContainer.new()
+	lap_row.alignment = BoxContainer.ALIGNMENT_END
+	rv.add_child(lap_row)
+
 	var t_lbl := Label.new()
-	t_lbl.text = "Tours"
-	t_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	t_lbl.add_theme_font_size_override("font_size", 13)
+	t_lbl.text = "TOUR "
+	t_lbl.add_theme_font_size_override("font_size", 12)
 	t_lbl.add_theme_color_override("font_color", Color(0.32, 0.78, 1.0))
-	rv.add_child(t_lbl)
+	lap_row.add_child(t_lbl)
 
 	lap_val_label = Label.new()
 	lap_val_label.text = "1/3"
-	lap_val_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	lap_val_label.add_theme_font_size_override("font_size", 22)
+	lap_val_label.add_theme_font_size_override("font_size", 20)
 	lap_val_label.add_theme_color_override("font_color", Color.WHITE)
-	rv.add_child(lap_val_label)
+	lap_row.add_child(lap_val_label)
 
-	var s_lbl := Label.new()
-	s_lbl.text = "km/h"
-	s_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	s_lbl.add_theme_font_size_override("font_size", 13)
-	s_lbl.add_theme_color_override("font_color", Color(0.32, 0.78, 1.0))
-	rv.add_child(s_lbl)
+	# Speed + Gear row
+	var spd_gear_row := HBoxContainer.new()
+	spd_gear_row.alignment = BoxContainer.ALIGNMENT_END
+	spd_gear_row.add_theme_constant_override("separation", 8)
+	rv.add_child(spd_gear_row)
+
+	gear_val_label = Label.new()
+	gear_val_label.text = "N"
+	gear_val_label.add_theme_font_size_override("font_size", 24)
+	gear_val_label.add_theme_color_override("font_color", Color(1.0, 0.78, 0.18))
+	spd_gear_row.add_child(gear_val_label)
 
 	speed_val_label = Label.new()
 	speed_val_label.text = "0"
-	speed_val_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	speed_val_label.add_theme_font_size_override("font_size", 28)
+	speed_val_label.add_theme_font_size_override("font_size", 32)
 	speed_val_label.add_theme_color_override("font_color", Color.WHITE)
-	rv.add_child(speed_val_label)
+	spd_gear_row.add_child(speed_val_label)
+
+	var kmh_lbl := Label.new()
+	kmh_lbl.text = "km/h"
+	kmh_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	kmh_lbl.add_theme_font_size_override("font_size", 11)
+	kmh_lbl.add_theme_color_override("font_color", Color(0.65, 0.80, 0.92))
+	rv.add_child(kmh_lbl)
+
+	# 10-segment RPM Tachometer Bar
+	var rpm_row := HBoxContainer.new()
+	rpm_row.alignment = BoxContainer.ALIGNMENT_END
+	rpm_row.add_theme_constant_override("separation", 2)
+	rv.add_child(rpm_row)
+	for i in range(10):
+		var rseg := ColorRect.new()
+		rseg.custom_minimum_size = Vector2(9, 8)
+		rseg.color = Color(0.16, 0.22, 0.28)
+		rpm_row.add_child(rseg)
+		rpm_segments.append(rseg)
+
+	var nitro_lbl := Label.new()
+	nitro_lbl.text = "NITRO DRIFT"
+	nitro_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	nitro_lbl.add_theme_font_size_override("font_size", 10)
+	nitro_lbl.add_theme_color_override("font_color", Color(1.0, 0.56, 0.15))
+	rv.add_child(nitro_lbl)
 
 	nitro_bar = ProgressBar.new()
 	nitro_bar.max_value = 100.0
 	nitro_bar.value = 55.0
 	nitro_bar.show_percentage = false
-	nitro_bar.custom_minimum_size = Vector2(72, 8)
+	nitro_bar.custom_minimum_size = Vector2(106, 8)
 	rv.add_child(nitro_bar)
 
-	# 4. CENTER COUNTDOWN BANNER (3 - 2 - 1 - GO!) & WRONG-WAY WARNING
+	# 4. BOTTOM-CENTER PRO 3-SLOT POWERUP DECK + ACTIVE BUFF TIMERS
+	var deck_wrap := VBoxContainer.new()
+	deck_wrap.anchor_left = 0.5
+	deck_wrap.anchor_right = 0.5
+	deck_wrap.anchor_top = 1.0
+	deck_wrap.anchor_bottom = 1.0
+	deck_wrap.offset_left = -225
+	deck_wrap.offset_right = 225
+	deck_wrap.offset_top = -112
+	deck_wrap.offset_bottom = -30
+	deck_wrap.alignment = BoxContainer.ALIGNMENT_END
+	deck_wrap.add_theme_constant_override("separation", 6)
+	add_child(deck_wrap)
+
+	# Active Buff Bars (Shield & Nitro duration)
+	var buffs_row := HBoxContainer.new()
+	buffs_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	buffs_row.add_theme_constant_override("separation", 14)
+	deck_wrap.add_child(buffs_row)
+
+	shield_buff_box = HBoxContainer.new()
+	shield_buff_box.visible = false
+	var s_lbl := Label.new()
+	s_lbl.text = "BOUCLIER "
+	s_lbl.add_theme_font_size_override("font_size", 12)
+	s_lbl.add_theme_color_override("font_color", Color(0.15, 1.0, 0.52))
+	shield_buff_box.add_child(s_lbl)
+	shield_buff_bar = ProgressBar.new()
+	shield_buff_bar.max_value = 100.0
+	shield_buff_bar.show_percentage = false
+	shield_buff_bar.custom_minimum_size = Vector2(120, 10)
+	shield_buff_box.add_child(shield_buff_bar)
+	buffs_row.add_child(shield_buff_box)
+
+	nitro_buff_box = HBoxContainer.new()
+	nitro_buff_box.visible = false
+	var n_lbl := Label.new()
+	n_lbl.text = "NITRO "
+	n_lbl.add_theme_font_size_override("font_size", 12)
+	n_lbl.add_theme_color_override("font_color", Color(1.0, 0.52, 0.12))
+	nitro_buff_box.add_child(n_lbl)
+	nitro_buff_bar = ProgressBar.new()
+	nitro_buff_bar.max_value = 100.0
+	nitro_buff_bar.show_percentage = false
+	nitro_buff_bar.custom_minimum_size = Vector2(120, 10)
+	nitro_buff_box.add_child(nitro_buff_bar)
+	buffs_row.add_child(nitro_buff_box)
+
+	var slots_row := HBoxContainer.new()
+	slots_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	slots_row.add_theme_constant_override("separation", 10)
+	deck_wrap.add_child(slots_row)
+
+	for i in range(3):
+		var sp := PanelContainer.new()
+		sp.custom_minimum_size = Vector2(138, 46)
+		var st := StyleBoxFlat.new()
+		st.bg_color = Color(0.08, 0.11, 0.17, 0.78)
+		st.border_color = Color(0.32, 0.45, 0.60, 0.55)
+		st.set_border_width_all(2)
+		st.set_corner_radius_all(9)
+		st.content_margin_left = 10
+		st.content_margin_right = 10
+		st.content_margin_top = 6
+		st.content_margin_bottom = 6
+		sp.add_theme_stylebox_override("panel", st)
+		slots_row.add_child(sp)
+		slot_panels.append(sp)
+		slot_styles.append(st)
+
+		var sv := VBoxContainer.new()
+		sv.alignment = BoxContainer.ALIGNMENT_CENTER
+		sp.add_child(sv)
+
+		var top_r := HBoxContainer.new()
+		sv.add_child(top_r)
+
+		var kl := Label.new()
+		kl.text = "[%d]" % (i + 1)
+		kl.add_theme_font_size_override("font_size", 11)
+		kl.add_theme_color_override("font_color", Color(0.65, 0.78, 0.90))
+		top_r.add_child(kl)
+		slot_key_labels.append(kl)
+
+		var rl := Label.new()
+		rl.text = ""
+		rl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		rl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		rl.add_theme_font_size_override("font_size", 10)
+		rl.add_theme_color_override("font_color", Color(0.75, 0.85, 0.95))
+		top_r.add_child(rl)
+		slot_role_labels.append(rl)
+
+		var nl := Label.new()
+		nl.text = "VIDE"
+		nl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		nl.add_theme_font_size_override("font_size", 16)
+		nl.add_theme_color_override("font_color", Color(0.45, 0.52, 0.62))
+		sv.add_child(nl)
+		slot_name_labels.append(nl)
+
+	# 5. TARGET LOCK-ON RETICLE (Screen-space projected onto locked rival!)
+	lock_reticle = LockReticleControl.new()
+	lock_reticle.size = Vector2(72, 72)
+	lock_reticle.visible = false
+	lock_reticle.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(lock_reticle)
+
+	lock_label = Label.new()
+	lock_label.position = Vector2(-54, 68)
+	lock_label.size = Vector2(180, 22)
+	lock_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lock_label.add_theme_font_size_override("font_size", 12)
+	lock_label.add_theme_color_override("font_color", Color(0.25, 0.95, 1.0))
+	lock_label.add_theme_color_override("font_outline_color", Color(0.02, 0.04, 0.08, 0.95))
+	lock_label.add_theme_constant_override("outline_size", 4)
+	lock_reticle.add_child(lock_label)
+
+	# 6. CENTER COUNTDOWN BANNER & WARNINGS
 	countdown_label = Label.new()
 	countdown_label.anchor_left = 0.5
 	countdown_label.anchor_top = 0.36
@@ -266,9 +469,9 @@ void fragment() {
 
 	wrong_way_label = Label.new()
 	wrong_way_label.anchor_left = 0.5
-	wrong_way_label.anchor_top = 0.24
+	wrong_way_label.anchor_top = 0.22
 	wrong_way_label.anchor_right = 0.5
-	wrong_way_label.anchor_bottom = 0.24
+	wrong_way_label.anchor_bottom = 0.22
 	wrong_way_label.offset_left = -200
 	wrong_way_label.offset_right = 200
 	wrong_way_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -278,17 +481,217 @@ void fragment() {
 	wrong_way_label.add_theme_color_override("font_color", Color(1.0, 0.22, 0.22))
 	add_child(wrong_way_label)
 
+	damage_warn_label = Label.new()
+	damage_warn_label.anchor_left = 0.5
+	damage_warn_label.anchor_top = 0.16
+	damage_warn_label.anchor_right = 0.5
+	damage_warn_label.anchor_bottom = 0.16
+	damage_warn_label.offset_left = -220
+	damage_warn_label.offset_right = 220
+	damage_warn_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	damage_warn_label.text = "⚠ CHÂSSIS ENDOMMAGÉ"
+	damage_warn_label.visible = false
+	damage_warn_label.add_theme_font_size_override("font_size", 18)
+	damage_warn_label.add_theme_color_override("font_color", Color(1.0, 0.35, 0.15))
+	add_child(damage_warn_label)
+
+	missile_warn_label = Label.new()
+	missile_warn_label.anchor_left = 0.5
+	missile_warn_label.anchor_top = 0.28
+	missile_warn_label.anchor_right = 0.5
+	missile_warn_label.anchor_bottom = 0.28
+	missile_warn_label.offset_left = -260
+	missile_warn_label.offset_right = 260
+	missile_warn_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	missile_warn_label.text = "⚠ ALERTE ÉCLAIR — ACTIVEZ BOUCLIER !"
+	missile_warn_label.visible = false
+	missile_warn_label.add_theme_font_size_override("font_size", 20)
+	missile_warn_label.add_theme_color_override("font_color", Color(1.0, 0.20, 0.30))
+	add_child(missile_warn_label)
+
 	var ctrl := Label.new()
 	ctrl.anchor_top = 1.0
 	ctrl.anchor_bottom = 1.0
-	ctrl.offset_left = 24
-	ctrl.offset_top = -34
-	ctrl.offset_right = 920
-	ctrl.offset_bottom = -10
-	ctrl.text = "ZQSD / Flèches : Conduire  •  Espace / Ctrl / Frein+Gaz : Drift  •  E / Clic G : Bonus  •  Shift : Nitro  •  Tab / C : Slot  •  R : Replacer"
-	ctrl.add_theme_font_size_override("font_size", 13)
-	ctrl.add_theme_color_override("font_color", Color(0.92, 0.94, 0.98, 0.82))
+	ctrl.anchor_left = 0.5
+	ctrl.anchor_right = 0.5
+	ctrl.offset_left = -480
+	ctrl.offset_top = -28
+	ctrl.offset_right = 480
+	ctrl.offset_bottom = -6
+	ctrl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	ctrl.text = "ZQSD/Flèches : Conduire • Espace : Drift • E/Clic G : Pouvoir • V : Tir Arrière • 1/2/3 ou Tab : Slot • X : Jeter • Shift : Nitro"
+	ctrl.add_theme_font_size_override("font_size", 12)
+	ctrl.add_theme_color_override("font_color", Color(0.90, 0.94, 0.98, 0.80))
 	add_child(ctrl)
+
+	_build_pause_and_results_overlays()
+
+
+func _make_overlay_btn(txt: String, col: Color) -> Button:
+	var b := Button.new()
+	b.text = txt
+	b.custom_minimum_size = Vector2(280, 48)
+	b.add_theme_font_size_override("font_size", 17)
+	b.add_theme_color_override("font_color", Color.WHITE)
+	var st := StyleBoxFlat.new()
+	st.bg_color = Color(col.r * 0.30, col.g * 0.30, col.b * 0.30, 0.92)
+	st.border_color = col
+	st.set_border_width_all(2)
+	st.set_corner_radius_all(10)
+	var h := st.duplicate() as StyleBoxFlat
+	h.bg_color = Color(col.r * 0.58, col.g * 0.58, col.b * 0.58, 0.98)
+	b.add_theme_stylebox_override("normal", st)
+	b.add_theme_stylebox_override("hover", h)
+	b.add_theme_stylebox_override("pressed", h)
+	return b
+
+
+func _build_pause_and_results_overlays() -> void:
+	var card_st := StyleBoxFlat.new()
+	card_st.bg_color = Color(0.06, 0.08, 0.13, 0.94)
+	card_st.border_color = Color(1.0, 0.48, 0.12, 0.90)
+	card_st.set_border_width_all(2)
+	card_st.set_corner_radius_all(14)
+	card_st.content_margin_left = 28
+	card_st.content_margin_right = 28
+	card_st.content_margin_top = 24
+	card_st.content_margin_bottom = 24
+
+	# 1. PAUSE OVERLAY
+	pause_overlay = ColorRect.new()
+	pause_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	pause_overlay.color = Color(0.02, 0.03, 0.06, 0.68)
+	pause_overlay.visible = false
+	add_child(pause_overlay)
+
+	var p_center := CenterContainer.new()
+	p_center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	pause_overlay.add_child(p_center)
+
+	var p_card := PanelContainer.new()
+	p_card.add_theme_stylebox_override("panel", card_st)
+	p_center.add_child(p_card)
+
+	var pv := VBoxContainer.new()
+	pv.add_theme_constant_override("separation", 14)
+	p_card.add_child(pv)
+
+	var pt := Label.new()
+	pt.text = "PAUSE"
+	pt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	pt.add_theme_font_size_override("font_size", 34)
+	pt.add_theme_color_override("font_color", Color(1.0, 0.58, 0.14))
+	pv.add_child(pt)
+
+	var b_res := _make_overlay_btn("▶  REPRENDRE", Color(0.14, 0.88, 0.48))
+	b_res.pressed.connect(emit_signal.bind("resume_requested"))
+	pv.add_child(b_res)
+
+	var b_rst := _make_overlay_btn("↻  RECOMMENCER", Color(1.0, 0.52, 0.12))
+	b_rst.pressed.connect(emit_signal.bind("restart_requested"))
+	pv.add_child(b_rst)
+
+	var b_men := _make_overlay_btn("←  GARAGE / MENU", Color(0.24, 0.72, 1.0))
+	b_men.pressed.connect(emit_signal.bind("menu_requested"))
+	pv.add_child(b_men)
+
+	# 2. END-OF-RACE RESULTS OVERLAY
+	results_overlay = ColorRect.new()
+	results_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	results_overlay.color = Color(0.02, 0.03, 0.06, 0.78)
+	results_overlay.visible = false
+	add_child(results_overlay)
+
+	var r_center := CenterContainer.new()
+	r_center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	results_overlay.add_child(r_center)
+
+	var r_card := PanelContainer.new()
+	r_card.add_theme_stylebox_override("panel", card_st)
+	r_center.add_child(r_card)
+
+	var rv := VBoxContainer.new()
+	rv.add_theme_constant_override("separation", 12)
+	r_card.add_child(rv)
+
+	var r_title := Label.new()
+	r_title.text = "COURSE TERMINÉE — PORT DE DOUALA"
+	r_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	r_title.add_theme_font_size_override("font_size", 15)
+	r_title.add_theme_color_override("font_color", Color(0.32, 0.82, 1.0))
+	rv.add_child(r_title)
+
+	res_rank_lbl = Label.new()
+	res_rank_lbl.text = "1er / 6"
+	res_rank_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	res_rank_lbl.add_theme_font_size_override("font_size", 52)
+	res_rank_lbl.add_theme_color_override("font_color", Color(1.0, 0.82, 0.18))
+	rv.add_child(res_rank_lbl)
+
+	res_time_lbl = Label.new()
+	res_time_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	res_time_lbl.add_theme_font_size_override("font_size", 18)
+	res_time_lbl.add_theme_color_override("font_color", Color.WHITE)
+	rv.add_child(res_time_lbl)
+
+	res_rewards_lbl = Label.new()
+	res_rewards_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	res_rewards_lbl.add_theme_font_size_override("font_size", 17)
+	res_rewards_lbl.add_theme_color_override("font_color", Color(0.18, 0.96, 0.52))
+	rv.add_child(res_rewards_lbl)
+
+	res_level_lbl = Label.new()
+	res_level_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	res_level_lbl.add_theme_font_size_override("font_size", 16)
+	res_level_lbl.add_theme_color_override("font_color", Color(1.0, 0.55, 0.12))
+	rv.add_child(res_level_lbl)
+
+	var rb_row := HBoxContainer.new()
+	rb_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	rb_row.add_theme_constant_override("separation", 14)
+	rv.add_child(rb_row)
+
+	var b_rematch := _make_overlay_btn("↻  REVANCHE", Color(1.0, 0.48, 0.10))
+	b_rematch.custom_minimum_size = Vector2(200, 50)
+	b_rematch.pressed.connect(emit_signal.bind("restart_requested"))
+	rb_row.add_child(b_rematch)
+
+	var b_garage := _make_overlay_btn("🔧  GARAGE / MENU", Color(0.14, 0.84, 0.48))
+	b_garage.custom_minimum_size = Vector2(210, 50)
+	b_garage.pressed.connect(emit_signal.bind("menu_requested"))
+	rb_row.add_child(b_garage)
+
+
+func set_pause_visible(vis: bool) -> void:
+	if pause_overlay:
+		pause_overlay.visible = vis
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if pause_overlay and pause_overlay.visible and event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
+		emit_signal("resume_requested")
+		get_viewport().set_input_as_handled()
+
+
+func show_results(rank: int, total: int, time_sec: float, rewards: Dictionary) -> void:
+	if results_overlay == null:
+		return
+	var suffix := "er" if rank == 1 else "e"
+	res_rank_lbl.text = "%d%s / %d" % [rank, suffix, total]
+	var mins := int(time_sec / 60.0)
+	var secs := fmod(time_sec, 60.0)
+	var rec_str := "  ★ NOUVEAU RECORD !" if bool(rewards.get("is_new_record", false)) else ""
+	res_time_lbl.text = "Temps : %02d:%05.2f%s" % [mins, secs, rec_str]
+	res_rewards_lbl.text = "+%d XP   •   +%d PIÈCES   •   +%d FANS" % [
+		int(rewards.get("xp_earned", 0)),
+		int(rewards.get("coins_earned", 0)),
+		int(rewards.get("fans_earned", 0)),
+	]
+	if bool(rewards.get("leveled_up", false)):
+		res_level_lbl.text = "🎉 PASSAGE AU NIVEAU %d (+500 PIÈCES BONUS) !" % int(rewards.get("new_level", 1))
+	else:
+		res_level_lbl.text = ""
+	results_overlay.visible = true
 
 
 func set_countdown_text(txt: String, col: Color = Color(1.0, 0.85, 0.25)) -> void:
@@ -311,20 +714,109 @@ func bind_mirror_and_minimap(main_world: World3D, mirror_cam: Camera3D, curve: C
 	mirror_cam.current = true
 
 
-func update_hud(speed_kmh: float, _slots: Array[String], _active_slot: int, _is_drifting: bool, lap: int, health: float, nitro_gauge: float, race_pos: int, total_racers: int, wrong_way: bool) -> void:
+func _powerup_role(t: String) -> String:
+	match t:
+		"NITRO": return "VITESSE"
+		"SHIELD": return "DÉFENSE"
+		"SHOCKWAVE": return "ZONE 360°"
+		"LIGHTNING": return "GUIDÉ"
+		"MINE": return "PIÈGE AR."
+	return ""
+
+
+func update_hud(
+	speed_kmh: float,
+	slots: Array[String],
+	active_slot: int,
+	_is_drifting: bool,
+	lap: int,
+	health: float,
+	nitro_gauge: float,
+	race_pos: int,
+	total_racers: int,
+	wrong_way: bool,
+	gear_label: String = "1",
+	rpm_norm: float = 0.25,
+	shield_ratio: float = 0.0,
+	nitro_ratio: float = 0.0,
+	locked_target: Node3D = null,
+	incoming_threat: bool = false
+) -> void:
 	pos_big_label.text = str(race_pos)
 	pos_total_label.text = " / %d" % total_racers
 	lap_val_label.text = "%d/3" % mini(lap, 3)
 	speed_val_label.text = "%d" % int(round(speed_kmh))
+	gear_val_label.text = gear_label
 	nitro_bar.value = nitro_gauge
 	wrong_way_label.visible = wrong_way
+	damage_warn_label.visible = health < 35.0
+	missile_warn_label.visible = incoming_threat
 
+	# 10-segment RPM Tachometer (cyan -> amber -> redline)
+	var lit_rpm := int(round(clampf(rpm_norm, 0.0, 1.0) * 10.0))
+	for i in range(rpm_segments.size()):
+		if i < lit_rpm:
+			if i >= 8:
+				rpm_segments[i].color = Color(1.0, 0.20, 0.18)
+			elif i >= 6:
+				rpm_segments[i].color = Color(1.0, 0.72, 0.12)
+			else:
+				rpm_segments[i].color = Color(0.20, 0.88, 1.0)
+		else:
+			rpm_segments[i].color = Color(0.14, 0.19, 0.26)
+
+	# 5-segment Health LEDs
 	var lit_bars := int(ceil((health / 100.0) * 5.0))
 	for i in range(5):
-		health_segments[i].color = Color(0.22, 1.0, 0.42) if i < lit_bars else Color(0.18, 0.22, 0.24)
+		var col := Color(0.22, 1.0, 0.42) if health >= 40.0 else Color(1.0, 0.35, 0.15)
+		health_segments[i].color = col if i < lit_bars else Color(0.18, 0.22, 0.24)
+
+	# Active Buff Bars
+	shield_buff_box.visible = shield_ratio > 0.01
+	shield_buff_bar.value = shield_ratio * 100.0
+	nitro_buff_box.visible = nitro_ratio > 0.01
+	nitro_buff_bar.value = nitro_ratio * 100.0
+
+	# 3-Slot Powerup Deck
+	for i in range(3):
+		var item := slots[i] if i < slots.size() else ""
+		var is_sel := (i == active_slot)
+		var st := slot_styles[i]
+		if item == "":
+			slot_name_labels[i].text = "VIDE"
+			slot_name_labels[i].add_theme_color_override("font_color", Color(0.42, 0.48, 0.56))
+			slot_role_labels[i].text = ""
+			st.bg_color = Color(0.06, 0.09, 0.14, 0.62)
+			st.border_color = Color(0.32, 0.46, 0.62, 0.65) if is_sel else Color(0.22, 0.28, 0.36, 0.35)
+			st.set_border_width_all(2 if is_sel else 1)
+		else:
+			var pcol := PowerupPickup.type_color(item)
+			slot_name_labels[i].text = PowerupPickup.display_name(item)
+			slot_name_labels[i].add_theme_color_override("font_color", pcol.lightened(0.35) if is_sel else pcol)
+			slot_role_labels[i].text = _powerup_role(item)
+			st.bg_color = Color(pcol.r * 0.24, pcol.g * 0.24, pcol.b * 0.24, 0.88 if is_sel else 0.62)
+			st.border_color = pcol.lightened(0.25) if is_sel else Color(pcol.r, pcol.g, pcol.b, 0.45)
+			st.set_border_width_all(3 if is_sel else 1)
+
+	# Target Lock-On Reticle
+	if locked_target != null and is_instance_valid(locked_target) and is_instance_valid(player_node):
+		var cam := player_node.get("camera") as Camera3D
+		if cam != null:
+			var tgt_pos := locked_target.global_position + Vector3(0.0, 0.85, 0.0)
+			if not cam.is_position_behind(tgt_pos):
+				var sp := cam.unproject_position(tgt_pos)
+				lock_reticle.visible = true
+				lock_reticle.position = sp - lock_reticle.size * 0.5
+				var dist_m := int(round(player_node.global_position.distance_to(locked_target.global_position)))
+				lock_label.text = "VERROUILLÉ • %dm" % dist_m
+			else:
+				lock_reticle.visible = false
+	else:
+		lock_reticle.visible = false
 
 	if speed_fx_rect and speed_fx_rect.material is ShaderMaterial:
-		(speed_fx_rect.material as ShaderMaterial).set_shader_parameter("intensity", clampf((speed_kmh - 80.0) / 140.0, 0.0, 1.0))
+		var fx_val := clampf((speed_kmh - 80.0) / 140.0, 0.0, 1.0) if GameState.speed_fx_enabled else 0.0
+		(speed_fx_rect.material as ShaderMaterial).set_shader_parameter("intensity", fx_val)
 
 	if minimap_drawer:
 		minimap_drawer.queue_redraw()

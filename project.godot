@@ -10,10 +10,14 @@ config_version=5
 
 [application]
 
-config/name="Blur Racing Prototype"
-run/main_scene="res://scenes/main.tscn"
+config/name="LUZOR — Nelsius Studio"
+run/main_scene="res://scenes/menu.tscn"
 config/features=PackedStringArray("4.6", "GL Compatibility")
 config/icon="res://icon.svg"
+
+[autoload]
+
+GameState="*res://scripts/core/game_state.gd"
 
 [physics]
 

@@ -5,12 +5,16 @@ signal checkpoint_passed(car: Node3D, checkpoint_index: int)
 signal lap_completed(car: Node3D)
 
 @export var track_width: float = 21.0
+var track_id: String = "douala_port"
+var time_of_day: String = "DAY"
+var track_spec: Dictionary = {}
 
 var path: Path3D
 var checkpoints: Array[Area3D] = []
 var spawn_transforms: Array[Transform3D] = []
 var gantry_light_mats: Array[StandardMaterial3D] = []
 
+const TrackDatabase = preload("res://scripts/data/track_database.gd")
 const POWERUP_SCRIPT = preload("res://scripts/powerup_pickup.gd")
 const ROAD_DIFF = preload("res://assets/textures/pbr/harbor_road_uv_diff.jpg")
 const ROAD_NOR = preload("res://assets/textures/pbr/asphalt_nor.jpg")
@@ -26,13 +30,30 @@ const START_LINE_OFFSET := 68.0
 
 
 func _ready() -> void:
+	track_spec = TrackDatabase.get_track(track_id)
+	track_width = float(track_spec.get("track_width", 21.0))
+	var theme: String = str(track_spec.get("theme", "HARBOR"))
+
 	_build_curve()
 	_build_harbor_ground_and_water()
 	_build_ribbon_road_and_walls()
 	_build_start_gantry_and_grid()
-	_build_container_stacks_multimesh()
-	_build_gantry_cranes()
-	_build_city_buildings_and_corner_signs()
+
+	match theme:
+		"HARBOR":
+			_build_container_stacks_multimesh()
+			_build_gantry_cranes()
+			_build_city_buildings_and_corner_signs()
+			_build_douala_roadside_markets()
+		"NEON_CITY":
+			_build_city_buildings_and_corner_signs()
+			_build_neon_expressway_arches()
+		"SAVANNA":
+			_build_savanna_mesas()
+
+	_build_regional_overhead_signs()
+	_build_split_route_divider()
+	_build_blur_corner_chevrons()
 	_build_floodlight_towers()
 	_build_checkpoints()
 	_build_powerup_rows()
@@ -46,24 +67,9 @@ func _build_curve() -> void:
 	var curve := Curve3D.new()
 	curve.bake_interval = 1.5
 
-	# Wide, high-speed flowing Douala Port / San Pedro Harbor circuit (~940m loop)
-	# Point 0->1 is a dead-straight 220m harbor dock straightaway for the 2x2 starting grid!
-	var pts: Array[Vector3] = [
-		Vector3(0, 0, 80),
-		Vector3(0, 0, -140),
-		Vector3(55, 0, -245),
-		Vector3(165, 2.2, -265),
-		Vector3(260, 2.2, -200),
-		Vector3(285, 0, -85),
-		Vector3(235, 0, 20),
-		Vector3(260, 0, 125),
-		Vector3(195, 0, 210),
-		Vector3(80, 0, 210),
-		Vector3(10, 0, 155),
-	]
-
-	for p: Vector3 in pts:
-		curve.add_point(p)
+	var pts: Array = track_spec.get("points", [])
+	for p in pts:
+		curve.add_point(p as Vector3)
 
 	curve.closed = true
 	for i in range(curve.point_count):
@@ -93,12 +99,20 @@ func _build_harbor_ground_and_water() -> void:
 	mesh_inst.position = Vector3(120, -0.16, -20)
 
 	var mat := StandardMaterial3D.new()
-	mat.albedo_texture = CONC_DIFF
-	mat.normal_enabled = true
-	mat.normal_texture = CONC_NOR
-	mat.roughness_texture = CONC_ROUGH
-	mat.albedo_color = Color(0.60, 0.57, 0.52)
-	mat.uv1_scale = Vector3(100.0, 100.0, 1.0)
+	if str(track_spec.get("theme", "")) == "SAVANNA" and ResourceLoader.exists("res://assets/textures/pbr_2k/savanna_dirt_diff.jpg"):
+		mat.albedo_texture = load("res://assets/textures/pbr_2k/savanna_dirt_diff.jpg")
+		mat.normal_enabled = true
+		mat.normal_texture = load("res://assets/textures/pbr_2k/savanna_dirt_nor.jpg")
+		mat.roughness_texture = load("res://assets/textures/pbr_2k/savanna_dirt_rough.jpg")
+		mat.albedo_color = Color(0.95, 0.85, 0.72)
+		mat.uv1_scale = Vector3(85.0, 85.0, 1.0)
+	else:
+		mat.albedo_texture = CONC_DIFF
+		mat.normal_enabled = true
+		mat.normal_texture = CONC_NOR
+		mat.roughness_texture = CONC_ROUGH
+		mat.albedo_color = track_spec.get("ground_color", Color(0.60, 0.57, 0.52))
+		mat.uv1_scale = Vector3(100.0, 100.0, 1.0)
 	mesh_inst.material_override = mat
 	ground.add_child(mesh_inst)
 
@@ -183,14 +197,35 @@ func _build_ribbon_road_and_walls() -> void:
 	road_inst.name = "HarborRoadMesh"
 	road_inst.mesh = road_mesh
 	var rmat := StandardMaterial3D.new()
-	rmat.albedo_texture = ROAD_DIFF
-	rmat.normal_enabled = true
-	rmat.normal_texture = ROAD_NOR
-	rmat.normal_scale = 0.45
-	rmat.roughness_texture = ROAD_ROUGH
-	rmat.roughness = 0.88
-	rmat.metallic = 0.02
-	rmat.metallic_specular = 0.28
+	var theme_str := str(track_spec.get("theme", "HARBOR"))
+	if theme_str == "NEON_CITY" and ResourceLoader.exists("res://assets/textures/pbr_2k/city_asphalt_diff.jpg"):
+		rmat.albedo_texture = load("res://assets/textures/pbr_2k/city_asphalt_diff.jpg")
+		rmat.normal_enabled = true
+		rmat.normal_texture = load("res://assets/textures/pbr_2k/city_asphalt_nor.jpg")
+		rmat.roughness_texture = load("res://assets/textures/pbr_2k/city_asphalt_rough.jpg")
+		rmat.roughness = 0.36
+		rmat.metallic = 0.16
+		rmat.metallic_specular = 0.72
+		rmat.albedo_color = Color(0.68, 0.72, 0.82)
+	elif theme_str == "SAVANNA" and ResourceLoader.exists("res://assets/textures/pbr_2k/savanna_dirt_diff.jpg"):
+		rmat.albedo_texture = load("res://assets/textures/pbr_2k/savanna_dirt_diff.jpg")
+		rmat.normal_enabled = true
+		rmat.normal_texture = load("res://assets/textures/pbr_2k/savanna_dirt_nor.jpg")
+		rmat.normal_scale = 0.45
+		rmat.roughness_texture = load("res://assets/textures/pbr_2k/savanna_dirt_rough.jpg")
+		rmat.roughness = 0.88
+		rmat.metallic = 0.0
+		rmat.albedo_color = Color(0.92, 0.64, 0.42)
+	else:
+		rmat.albedo_texture = ROAD_DIFF
+		rmat.albedo_color = track_spec.get("road_tint", Color(0.68, 0.70, 0.74))
+		rmat.normal_enabled = true
+		rmat.normal_texture = ROAD_NOR
+		rmat.normal_scale = 0.26
+		rmat.roughness_texture = ROAD_ROUGH
+		rmat.roughness = 0.56
+		rmat.metallic = 0.06
+		rmat.metallic_specular = 0.48
 	road_inst.material_override = rmat
 	add_child(road_inst)
 
@@ -242,8 +277,18 @@ func _build_ribbon_road_and_walls() -> void:
 	bmat.normal_enabled = true
 	bmat.normal_texture = CONC_NOR
 	bmat.roughness_texture = CONC_ROUGH
-	bmat.albedo_color = Color(0.84, 0.74, 0.58)
-	bmat.roughness = 0.88
+	var b_style := str(track_spec.get("barrier_style", "DOUALA_CURB"))
+	if b_style == "TOKYO_METAL":
+		bmat.albedo_color = Color(0.28, 0.40, 0.56)
+		bmat.metallic = 0.72
+		bmat.roughness = 0.30
+	elif b_style == "SAVANNA_TIMBER":
+		bmat.albedo_color = Color(0.54, 0.32, 0.16)
+		bmat.metallic = 0.05
+		bmat.roughness = 0.92
+	else:
+		bmat.albedo_color = Color(0.88, 0.76, 0.48)
+		bmat.roughness = 0.82
 	b_inst.material_override = bmat
 	add_child(b_inst)
 
@@ -583,6 +628,327 @@ func _create_rtg_gantry(steel_mat: Material) -> Node3D:
 	return root
 
 
+func _build_neon_expressway_arches() -> void:
+	# Luminous Tokyo Néon overhead light gates (cyan & magenta alternating!)
+	var length := path.curve.get_baked_length()
+	var hw := track_width * 0.5 + 1.2
+	var arch_count := 16
+	for i in range(arch_count):
+		var d := fmod(TrackBuilder.START_LINE_OFFSET + 45.0 + float(i) * (length / float(arch_count)), length)
+		var xf := path.curve.sample_baked_with_rotation(d)
+		var col := Color(0.10, 0.88, 1.0) if i % 2 == 0 else Color(1.0, 0.18, 0.68)
+		var arch := Node3D.new()
+		arch.transform = xf
+		var nmat := StandardMaterial3D.new()
+		nmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		nmat.albedo_color = col
+		for sx: float in [-hw, hw]:
+			var pil := MeshInstance3D.new()
+			var b := BoxMesh.new()
+			b.size = Vector3(0.55, 9.0, 0.55)
+			pil.mesh = b
+			pil.position = Vector3(sx, 4.5, 0)
+			pil.material_override = nmat
+			arch.add_child(pil)
+		var beam := MeshInstance3D.new()
+		var bb := BoxMesh.new()
+		bb.size = Vector3(hw * 2.0 + 0.6, 0.55, 0.65)
+		beam.mesh = bb
+		beam.position = Vector3(0, 9.0, 0)
+		beam.material_override = nmat
+		arch.add_child(beam)
+		add_child(arch)
+
+
+func _build_savanna_mesas() -> void:
+	# Sculpted terracotta sandstone canyon mesas around the Savanna circuit!
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 404
+	var length := path.curve.get_baked_length()
+	var mesa_mat := StandardMaterial3D.new()
+	mesa_mat.albedo_color = Color(0.68, 0.36, 0.18)
+	mesa_mat.roughness = 0.92
+	for i in range(34):
+		var dist := float(i) * (length / 34.0)
+		var xf := path.curve.sample_baked_with_rotation(dist)
+		var side: float = 1.0 if i % 2 == 0 else -1.0
+		var lat := side * (track_width * 0.5 + rng.randf_range(34.0, 82.0))
+		var pos := xf.origin + xf.basis * Vector3(lat, 0.0, 0.0)
+		if pos.distance_to(path.curve.get_closest_point(pos)) < track_width * 1.3:
+			continue
+		var m := MeshInstance3D.new()
+		var cyl := CylinderMesh.new()
+		cyl.top_radius = rng.randf_range(8.0, 18.0)
+		cyl.bottom_radius = cyl.top_radius * rng.randf_range(1.25, 1.55)
+		cyl.height = rng.randf_range(12.0, 34.0)
+		cyl.radial_segments = 7
+		m.mesh = cyl
+		m.position = Vector3(pos.x, cyl.height * 0.5 - 0.5, pos.z)
+		m.rotation.y = rng.randf_range(0, TAU)
+		m.material_override = mesa_mat
+		add_child(m)
+
+
+	# Scatter real photoscanned 3D boulders & Jacaranda trees along Savanna!
+	var boulder_scene: PackedScene = load("res://assets/environment/props/boulder_01/boulder_01.gltf") if ResourceLoader.exists("res://assets/environment/props/boulder_01/boulder_01.gltf") else null
+	var tree_scene: PackedScene = load("res://assets/environment/props/jacaranda_tree/jacaranda_tree.gltf") if ResourceLoader.exists("res://assets/environment/props/jacaranda_tree/jacaranda_tree.gltf") else null
+	for j in range(28):
+		var d2 := float(j) * (length / 28.0)
+		var xf2 := path.curve.sample_baked_with_rotation(d2)
+		var s2: float = 1.0 if j % 2 == 0 else -1.0
+		var lat2 := s2 * (track_width * 0.5 + rng.randf_range(6.5, 22.0))
+		var p2 := xf2.origin + xf2.basis * Vector3(lat2, 0.0, 0.0)
+		if p2.distance_to(path.curve.get_closest_point(p2)) < track_width * 0.65:
+			continue
+		if tree_scene and j % 2 == 0:
+			var tr: Node3D = tree_scene.instantiate()
+			tr.position = Vector3(p2.x, -0.1, p2.z)
+			tr.rotation.y = rng.randf_range(0, TAU)
+			var sc := rng.randf_range(1.1, 1.8)
+			tr.scale = Vector3.ONE * sc
+			add_child(tr)
+		elif boulder_scene:
+			var br: Node3D = boulder_scene.instantiate()
+			br.position = Vector3(p2.x, -0.1, p2.z)
+			br.rotation.y = rng.randf_range(0, TAU)
+			var sc := rng.randf_range(1.6, 3.8)
+			br.scale = Vector3.ONE * sc
+			add_child(br)
+
+
+func get_split_island_half_width(offset: float) -> float:
+	if not bool(track_spec.get("has_split_route", false)) or path == null:
+		return 0.0
+	var total_len := path.curve.get_baked_length()
+	var s0 := float(track_spec.get("split_start_frac", 0.40)) * total_len
+	var s1 := float(track_spec.get("split_end_frac", 0.53)) * total_len
+	if offset < s0 or offset > s1:
+		return 0.0
+	# Smoothly tapers in/out over 14m at entry & exit so cars never snag on a flat corner!
+	var ramp_in := clampf((offset - s0) / 14.0, 0.0, 1.0)
+	var ramp_out := clampf((s1 - offset) / 14.0, 0.0, 1.0)
+	return 2.05 * minf(ramp_in, ramp_out)
+
+
+func _build_regional_overhead_signs() -> void:
+	# Authentic overhead highway/neighborhood gantries (Douala/Ndokoti, Tokyo, Savane!)
+	var signs: Array = track_spec.get("signs", [])
+	if signs.is_empty():
+		return
+	var total_len := path.curve.get_baked_length()
+	var hw := track_width * 0.5 + 0.9
+	var steel := StandardMaterial3D.new()
+	steel.albedo_color = Color(0.28, 0.30, 0.34)
+	steel.metallic = 0.75
+	steel.roughness = 0.38
+
+	for i in range(signs.size()):
+		var frac := fmod(0.18 + float(i) * 0.28, 0.92)
+		var d := frac * total_len
+		var xf := path.curve.sample_baked_with_rotation(d)
+		var sdata: Dictionary = signs[i]
+		_spawn_overhead_sign_gantry(xf, hw, str(sdata["title"]), sdata["bg"], steel)
+
+
+func _spawn_overhead_sign_gantry(xf: Transform3D, hw: float, title_txt: String, bg_col: Color, steel_mat: Material) -> void:
+	var g := Node3D.new()
+	g.transform = xf
+	for sx: float in [-hw, hw]:
+		var p := MeshInstance3D.new()
+		var pb := BoxMesh.new()
+		pb.size = Vector3(0.42, 7.6, 0.42)
+		p.mesh = pb
+		p.position = Vector3(sx, 3.8, 0)
+		p.material_override = steel_mat
+		g.add_child(p)
+	var beam := MeshInstance3D.new()
+	var bb := BoxMesh.new()
+	bb.size = Vector3(hw * 2.0 + 0.6, 0.45, 0.45)
+	beam.mesh = bb
+	beam.position = Vector3(0, 7.4, 0)
+	beam.material_override = steel_mat
+	g.add_child(beam)
+
+	var board := MeshInstance3D.new()
+	var bmesh := BoxMesh.new()
+	bmesh.size = Vector3(13.5, 1.95, 0.22)
+	board.mesh = bmesh
+	board.position = Vector3(0, 6.95, 0.25)
+	var bmat := StandardMaterial3D.new()
+	bmat.albedo_color = bg_col
+	bmat.roughness = 0.35
+	bmat.emission_enabled = true
+	bmat.emission = bg_col
+	bmat.emission_energy_multiplier = 0.45
+	board.material_override = bmat
+	g.add_child(board)
+
+	var lbl := Label3D.new()
+	lbl.text = title_txt
+	lbl.position = Vector3(0, 6.95, 0.40)
+	lbl.font_size = 54
+	lbl.pixel_size = 0.0085
+	lbl.outline_size = 8
+	lbl.modulate = Color.WHITE
+	lbl.outline_modulate = Color(0.02, 0.04, 0.06, 0.9)
+	g.add_child(lbl)
+	add_child(g)
+
+
+func _build_douala_roadside_markets() -> void:
+	# Vibrant Douala / Ndokoti roadside market awnings & street storefronts along the perimeter!
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 237
+	var length := path.curve.get_baked_length()
+	var awning_colors: Array[Color] = [
+		Color(0.92, 0.38, 0.08),
+		Color(0.10, 0.68, 0.34),
+		Color(0.94, 0.76, 0.12),
+		Color(0.14, 0.48, 0.86),
+		Color(0.84, 0.16, 0.20),
+	]
+	var wall_mat := StandardMaterial3D.new()
+	wall_mat.albedo_color = Color(0.82, 0.75, 0.64)
+	wall_mat.roughness = 0.85
+
+	for i in range(24):
+		var d := fmod(120.0 + float(i) * (length / 24.0), length)
+		var xf := path.curve.sample_baked_with_rotation(d)
+		var side: float = 1.0 if i % 2 == 0 else -1.0
+		var lat := side * (track_width * 0.5 + 4.8)
+		var pos := xf.origin + xf.basis * Vector3(lat, 0.0, 0.0)
+		if pos.distance_to(path.curve.get_closest_point(pos)) < track_width * 0.62:
+			continue
+		var stall := Node3D.new()
+		stall.position = pos
+		stall.basis = xf.basis
+
+		var body := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(4.2, 3.4, 7.5)
+		body.mesh = bm
+		body.position = Vector3(0, 1.7, 0)
+		body.material_override = wall_mat
+		stall.add_child(body)
+
+		var awning := MeshInstance3D.new()
+		var am := BoxMesh.new()
+		am.size = Vector3(2.4, 0.18, 7.8)
+		awning.mesh = am
+		awning.position = Vector3(-side * 2.4, 2.75, 0)
+		awning.rotation_degrees = Vector3(0, 0, side * 14.0)
+		var amat := StandardMaterial3D.new()
+		amat.albedo_color = awning_colors[i % awning_colors.size()]
+		amat.roughness = 0.65
+		awning.material_override = amat
+		stall.add_child(awning)
+		add_child(stall)
+
+
+func _build_split_route_divider() -> void:
+	# Blur-style Split Route / Forked Road with illuminated Central Median Island & Overhead Sign!
+	if not bool(track_spec.get("has_split_route", false)):
+		return
+	var total_len := path.curve.get_baked_length()
+	var s0 := float(track_spec.get("split_start_frac", 0.40)) * total_len
+	var s1 := float(track_spec.get("split_end_frac", 0.53)) * total_len
+	var steel := StandardMaterial3D.new()
+	steel.albedo_color = Color(0.24, 0.28, 0.34)
+	steel.metallic = 0.78
+
+	# Overhead Split Decision Sign 18m before the fork!
+	var pre_xf := path.curve.sample_baked_with_rotation(fmod(s0 - 18.0 + total_len, total_len))
+	var split_txt := str(track_spec.get("split_sign", "◄ VOIE GAUCHE   |   VOIE DROITE ►"))
+	_spawn_overhead_sign_gantry(pre_xf, track_width * 0.5 + 0.9, split_txt, Color(0.75, 0.28, 0.04), steel)
+
+	# Glowing Central Divider Blocks along the split zone
+	var med_mat := StandardMaterial3D.new()
+	med_mat.albedo_color = Color(0.18, 0.20, 0.24)
+	med_mat.roughness = 0.55
+	var glow_mat := StandardMaterial3D.new()
+	glow_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	glow_mat.albedo_color = Color(1.0, 0.55, 0.10)
+
+	var d := s0 + 4.0
+	while d < s1 - 4.0:
+		var hw_i := get_split_island_half_width(d)
+		if hw_i > 0.35:
+			var xf := path.curve.sample_baked_with_rotation(d)
+			var seg := Node3D.new()
+			seg.transform = xf
+			var blk := MeshInstance3D.new()
+			var bm := BoxMesh.new()
+			bm.size = Vector3(hw_i * 1.9, 1.35, 6.2)
+			blk.mesh = bm
+			blk.position = Vector3(0, 0.68, 0)
+			blk.material_override = med_mat
+			seg.add_child(blk)
+
+			var strip := MeshInstance3D.new()
+			var sm := BoxMesh.new()
+			sm.size = Vector3(hw_i * 1.96, 0.20, 6.24)
+			strip.mesh = sm
+			strip.position = Vector3(0, 1.38, 0)
+			strip.material_override = glow_mat
+			seg.add_child(strip)
+			add_child(seg)
+		d += 6.5
+
+	# Place extra tactical Power-Up Pickups on the Right Fork (+6.2m) to reward taking the Bonus route!
+	var bonus_types := ["NITRO", "SHIELD", "SHOCKWAVE"]
+	for k in range(3):
+		var bd := lerpf(s0 + 18.0, s1 - 18.0, float(k) / 2.0)
+		var bxf := path.curve.sample_baked_with_rotation(bd)
+		var p_node: Area3D = POWERUP_SCRIPT.new()
+		p_node.powerup_type = bonus_types[k]
+		p_node.position = bxf.origin + bxf.basis * Vector3(6.2, 1.0, 0.0)
+		add_child(p_node)
+
+
+func _build_blur_corner_chevrons() -> void:
+	# Iconic Blur holographic illuminated corner chevron walls (>>>) along sharp turns!
+	var chevron_shader := Shader.new()
+	chevron_shader.code = """
+shader_type spatial;
+render_mode unshaded, blend_add, depth_draw_never, cull_disabled;
+void fragment() {
+	vec2 uv = fract(UV * vec2(3.0, 1.0) - vec2(TIME * 0.9, 0.0));
+	float chev = abs(uv.x - 0.52 - abs(uv.y - 0.5) * 0.65);
+	float line = smoothstep(0.14, 0.04, chev);
+	float fade_edge = smoothstep(0.0, 0.15, UV.y) * smoothstep(1.0, 0.85, UV.y);
+	vec3 col = mix(vec3(1.0, 0.62, 0.14), vec3(1.0, 0.95, 0.85), line);
+	ALBEDO = col * 2.2;
+	ALPHA = clamp(line * fade_edge * 0.78, 0.0, 0.85);
+}
+"""
+	var cmat := ShaderMaterial.new()
+	cmat.shader = chevron_shader
+	var length := path.curve.get_baked_length()
+	var hw := track_width * 0.5 + 0.35
+	var step := 14.0
+	var d := 0.0
+	while d < length:
+		var xf0 := path.curve.sample_baked_with_rotation(d)
+		var xf1 := path.curve.sample_baked_with_rotation(fmod(d + 16.0, length))
+		var fwd0 := -xf0.basis.z.normalized()
+		var fwd1 := -xf1.basis.z.normalized()
+		var cross_y := fwd0.cross(fwd1).y
+		# Only place glowing chevrons on noticeable curves (outer barrier!)
+		if absf(cross_y) > 0.13:
+			var outer_side := 1.0 if cross_y > 0.0 else -1.0
+			var right := fwd0.cross(Vector3.UP).normalized()
+			var q := MeshInstance3D.new()
+			var qm := QuadMesh.new()
+			qm.size = Vector2(10.5, 2.4)
+			q.mesh = qm
+			q.material_override = cmat
+			q.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			var pos := xf0.origin + right * (outer_side * hw) + Vector3(0, 2.2, 0)
+			add_child(q)
+			q.look_at_from_position(pos, pos - right * outer_side * 5.0, Vector3.UP)
+		d += step
+
+
 func _build_city_buildings_and_corner_signs() -> void:
 	# 1. Distant Douala City Skyline & Port Warehouses (MultiMesh -> 1 draw call!)
 	var bldg_list: Array[Transform3D] = []
@@ -714,14 +1080,18 @@ func _build_checkpoints() -> void:
 		area.add_child(col)
 
 		var idx := i
-		area.body_entered.connect(func(body: Node3D):
-			if body.has_method("on_checkpoint_entered"):
-				body.on_checkpoint_entered(idx, num_cp)
-			emit_signal("checkpoint_passed", body, idx)
-			if idx == 0:
-				emit_signal("lap_completed", body)
-		)
+		area.body_entered.connect(_on_checkpoint_body_entered.bind(idx, num_cp))
 		checkpoints.append(area)
+
+
+func _on_checkpoint_body_entered(body: Node3D, idx: int, num_cp: int) -> void:
+	if not is_instance_valid(body):
+		return
+	if body.has_method("on_checkpoint_entered"):
+		body.on_checkpoint_entered(idx, num_cp)
+	emit_signal("checkpoint_passed", body, idx)
+	if idx == 0:
+		emit_signal("lap_completed", body)
 
 
 func _build_powerup_rows() -> void:
