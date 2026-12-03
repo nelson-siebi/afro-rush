@@ -141,27 +141,27 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _physics_process(delta: float) -> void:
 	if player and track and track.path:
+		if GameState.game_mode == "LAN" and NetworkManager.is_lan_active and not race_is_finished:
+			net_sync_timer += delta
+			if net_sync_timer >= 0.04:
+				net_sync_timer = 0.0
+				NetworkManager.send_local_car_state(
+					player.global_position,
+					player.yaw_angle,
+					player.forward_speed,
+					player.steer_filtered,
+					player.is_drifting,
+					player.health,
+					player.shield_timer > 0.0,
+					player.nitro_timer > 0.0,
+					player.current_lap
+				)
 		if player.race_started and not race_is_finished:
 			race_elapsed_sec += delta
 			if GameState.game_mode == "TIME_TRIAL":
 				_update_time_trial_ghost(delta)
 			elif GameState.game_mode == "TUTORIAL":
 				_update_tutorial(delta)
-			elif GameState.game_mode == "LAN" and NetworkManager.is_lan_active:
-				net_sync_timer += delta
-				if net_sync_timer >= 0.04:
-					net_sync_timer = 0.0
-					NetworkManager.send_local_car_state(
-						player.global_position,
-						player.yaw_angle,
-						player.forward_speed,
-						player.steer_filtered,
-						player.is_drifting,
-						player.health,
-						player.shield_timer > 0.0,
-						player.nitro_timer > 0.0,
-						player.current_lap
-					)
 		_resolve_car_collisions()
 		_update_race_positions()
 		_update_homing_bolts(delta)
@@ -448,9 +448,13 @@ func _spawn_racers() -> void:
 	player.max_lateral_g = float(phys["max_lateral_g"])
 	player.damage_mult = float(phys["damage_mult"])
 	player.headlights_enabled = (GameState.selected_time_of_day == "NIGHT")
+	if GameState.game_mode == "SPLIT_SCREEN":
+		player.driver_tag = "J1"
 	add_child(player)
+	var use_multi_grid := (GameState.game_mode == "LAN" or GameState.game_mode == "SPLIT_SCREEN")
+	var grid_arr: Array[Transform3D] = track.multi_spawn_transforms if use_multi_grid else track.spawn_transforms
 	var my_slot := NetworkManager.get_my_spawn_slot() if (GameState.game_mode == "LAN" and NetworkManager.is_lan_active) else 0
-	player.set_spawn_transform(track.spawn_transforms[clampi(my_slot, 0, track.spawn_transforms.size() - 1)])
+	player.set_spawn_transform(grid_arr[clampi(my_slot, 0, grid_arr.size() - 1)])
 	if not track.enable_powerups:
 		player.powerup_slots = ["", "", ""]
 		player.call("_update_bumper_hud")
@@ -488,7 +492,7 @@ func _spawn_racers() -> void:
 		boss.setup(track.path, track.spawn_transforms[1], 3.4, b_spec["color"], str(ev.get("boss_name", "BOSS")), player)
 		rivals.append(boss)
 	elif GameState.game_mode == "LAN" and NetworkManager.is_lan_active:
-		# PC-to-PC LAN Race: Spawn all remote peers + graceful disconnect listeners!
+		# PC-to-PC LAN Race: Spawn all remote peers side-by-side on Front Grid + Configurable AI Rivals!
 		var my_id := NetworkManager.get_my_peer_id()
 		for pid in NetworkManager.players.keys():
 			if int(pid) == my_id:
@@ -497,12 +501,30 @@ func _spawn_racers() -> void:
 			var r_spec: Dictionary = CarDatabase.get_car(str(pinfo.get("car_id", "kora_swift")))
 			var c_arr: Array = pinfo.get("color", [0.12, 0.44, 0.92])
 			var r_col := Color(float(c_arr[0]), float(c_arr[1]), float(c_arr[2])) if c_arr.size() >= 3 else Color(0.12, 0.44, 0.92)
-			var r_slot := clampi(int(pinfo.get("slot", 1)), 0, track.spawn_transforms.size() - 1)
+			var r_slot := clampi(int(pinfo.get("slot", 1)), 0, track.multi_spawn_transforms.size() - 1)
 			var rc: Node3D = RemoteCarScript.new()
 			rc.name = "RemoteCar_%d" % int(pid)
 			add_child(rc)
-			rc.call("setup", int(pid), str(pinfo.get("name", "Pilote")), str(r_spec.get("model", "res://assets/car/sport_car.glb")), r_col, track.spawn_transforms[r_slot])
+			rc.call("setup", int(pid), str(pinfo.get("name", "Pilote")), str(r_spec.get("model", "res://assets/car/sport_car.glb")), r_col, track.multi_spawn_transforms[r_slot])
 			remote_cars[int(pid)] = rc
+
+		var lan_ids: Array[String] = ["kora_thunder_v8", "neon_kaze_spectre", "vantor_gt_s", "baobab_coupe_rs"]
+		var lan_lanes: Array[float] = [-3.4, 3.4, -3.4, 3.4]
+		var lan_speeds: Array[float] = [28.6, 28.2, 27.8, 27.4]
+		var lan_p_cnt := NetworkManager.players.size()
+		var lan_ai_n := clampi(GameState.custom_ai_count, 0, maxi(0, 6 - lan_p_cnt))
+		for i in range(lan_ai_n):
+			var spec: Dictionary = CarDatabase.get_car(lan_ids[i])
+			var ai := AICar.new()
+			ai.name = "RivalCar_%d" % i
+			ai.base_speed = lan_speeds[i] * ai_spd_mult
+			ai.paint_color = spec["color"]
+			ai.model_path = str(spec.get("model", "res://assets/car/sport_car.glb"))
+			ai.personality = "AGGRESSIVE" if i % 2 == 0 else "DEFENSIVE"
+			ai.track_half_width = track.track_width * 0.5
+			add_child(ai)
+			ai.setup(track.path, track.multi_spawn_transforms[clampi(lan_p_cnt + i, 0, track.multi_spawn_transforms.size() - 1)], lan_lanes[i], spec["color"], spec["name"], player)
+			rivals.append(ai)
 
 		NetworkManager.remote_state_received.connect(_on_lan_remote_state)
 		NetworkManager.remote_weapon_received.connect(_on_lan_remote_weapon)
@@ -538,8 +560,9 @@ func _spawn_racers() -> void:
 			p_car.max_lateral_g = float(p_phys["max_lateral_g"])
 			p_car.damage_mult = float(p_phys["damage_mult"])
 			p_car.headlights_enabled = (GameState.selected_time_of_day == "NIGHT")
+			p_car.driver_tag = "J%d" % (p_i + 1)
 			add_child(p_car)
-			p_car.set_spawn_transform(track.spawn_transforms[p_i])
+			p_car.set_spawn_transform(track.multi_spawn_transforms[p_i])
 			if not track.enable_powerups:
 				p_car.powerup_slots = ["", "", ""]
 				p_car.call("_update_bumper_hud")
@@ -566,7 +589,7 @@ func _spawn_racers() -> void:
 			ai.personality = "AGGRESSIVE" if i % 2 == 0 else "DEFENSIVE"
 			ai.track_half_width = track.track_width * 0.5
 			add_child(ai)
-			ai.setup(track.path, track.spawn_transforms[p_count + i], ss_lanes[i], spec["color"], spec["name"], player)
+			ai.setup(track.path, track.multi_spawn_transforms[p_count + i], ss_lanes[i], spec["color"], spec["name"], player)
 			rivals.append(ai)
 		_setup_split_screen_viewports()
 	else:
@@ -617,7 +640,10 @@ func _spawn_racers() -> void:
 	if GameState.game_mode == "SPLIT_SCREEN":
 		hud.set_split_screen_minimal(true)
 	else:
-		hud.bind_mirror_and_minimap(get_world_3d(), player.mirror_camera, track.path.curve, player, rivals)
+		var rem_arr: Array[Node3D] = []
+		for rc in remote_cars.values():
+			rem_arr.append(rc as Node3D)
+		hud.bind_mirror_and_minimap(get_world_3d(), player.mirror_camera, track.path.curve, player, rivals, rem_arr)
 		player.stats_updated.connect(hud.update_hud)
 	hud.resume_requested.connect(_on_hud_resume)
 	hud.restart_requested.connect(_on_hud_restart)

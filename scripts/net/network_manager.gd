@@ -32,6 +32,7 @@ var session_config: Dictionary = {
 	"powerups": true,
 	"ai_count": 2,
 	"ai_diff": "NORMAL",
+	"step": "LOBBY", # "LOBBY" -> "VEHICLES"
 }
 
 # ip -> { "ip": String, "host_name": String, "track_id": String, "track_name": String, "players": int, "max_players": int, "port": int, "state": String, "last_seen": float }
@@ -144,6 +145,7 @@ func host_lan_game() -> bool:
 		"powerups": GameState.custom_powerups_enabled,
 		"ai_count": mini(GameState.custom_ai_count, 4),
 		"ai_diff": GameState.custom_ai_difficulty,
+		"step": "LOBBY",
 	}
 
 	players[1] = _make_local_player_dict(0)
@@ -199,6 +201,27 @@ func update_host_config(track_id: String, tod: String, laps: int, powerups: bool
 	session_config["ai_count"] = ai_count
 	session_config["ai_diff"] = ai_diff
 	_sync_lobby_to_all()
+
+
+func host_set_lobby_step(step_name: String) -> void:
+	if not is_host or not is_lan_active:
+		return
+	session_config["step"] = step_name
+	_sync_lobby_to_all()
+
+
+func update_my_car(car_id: String) -> void:
+	if not is_lan_active or multiplayer.multiplayer_peer == null:
+		return
+	var col := GameState.get_car_color(car_id)
+	var col_arr := [col.r, col.g, col.b]
+	if is_host:
+		if players.has(1):
+			players[1]["car_id"] = car_id
+			players[1]["color"] = col_arr
+			_sync_lobby_to_all()
+	else:
+		_rpc_update_player_car.rpc_id(1, car_id, col_arr)
 
 
 func host_start_race() -> void:
@@ -362,6 +385,17 @@ func _rpc_register_player(p_info: Dictionary) -> void:
 	var sender := multiplayer.get_remote_sender_id()
 	players[sender] = p_info
 	_sync_lobby_to_all()
+
+
+@rpc("any_peer", "reliable")
+func _rpc_update_player_car(car_id: String, col_arr: Array) -> void:
+	if not is_host:
+		return
+	var sender := multiplayer.get_remote_sender_id()
+	if players.has(sender):
+		players[sender]["car_id"] = car_id
+		players[sender]["color"] = col_arr
+		_sync_lobby_to_all()
 
 
 @rpc("authority", "reliable")

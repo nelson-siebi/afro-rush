@@ -194,17 +194,24 @@ var intro_overlay: Control = null
 var waiting_policy_accept: bool = false
 var is_loading_race: bool = false
 
-# LAN Browser & Lobby refs
+# LAN Browser, Lobby & Vehicle Select refs (3-Step Console Flow!)
 var lan_browser_view: Control
 var lan_lobby_view: Control
+var lan_vehicles_view: Control
 var lan_hosts_list: VBoxContainer
 var lan_status_lbl: Label
 var lan_players_list: VBoxContainer
+var lan_veh_players_list: VBoxContainer
 var lan_lobby_title_lbl: Label
+var lan_my_car_lbl: Label
 var lan_cfg_track_btn: Button
 var lan_cfg_tod_btn: Button
+var lan_cfg_ai_btn: Button
 var lan_cfg_laps_btn: Button
 var lan_cfg_pwr_btn: Button
+var lan_next_veh_btn: Button
+var lan_lobby_wait_lbl: Label
+var lan_back_lobby_btn: Button
 var lan_launch_btn: Button
 var lan_wait_lbl: Label
 
@@ -298,6 +305,10 @@ func _ready() -> void:
 				"lan_host":
 					_switch_page(Page.LAN, false)
 					_on_lan_host_pressed()
+				"lan_vehicles":
+					_switch_page(Page.LAN, false)
+					_on_lan_host_pressed()
+					NetworkManager.host_set_lobby_step("VEHICLES")
 				"policies": _play_studio_intro(true)
 				"garage": _switch_page(Page.GARAGE, false)
 				"career": _switch_page(Page.CAREER, false)
@@ -2620,30 +2631,25 @@ func _build_page_lan() -> Control:
 	host_b.pressed.connect(_on_lan_host_pressed)
 	b_bar.add_child(host_b)
 
-	# --- VIEW 2: ACTIVE LAN LOBBY ---
+	# --- VIEW 2: CONNECTED PLAYERS LOBBY (Clean — Just Who Is Connected!) ---
 	lan_lobby_view = VBoxContainer.new()
 	lan_lobby_view.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	(lan_lobby_view as VBoxContainer).add_theme_constant_override("separation", 16)
 	lan_lobby_view.visible = false
 	main_v.add_child(lan_lobby_view)
 
-	var cols := HBoxContainer.new()
-	cols.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	cols.add_theme_constant_override("separation", 22)
-	lan_lobby_view.add_child(cols)
-
 	var p_card := PanelContainer.new()
-	p_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	p_card.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	p_card.add_theme_stylebox_override("panel", LuzorTheme.make_glass_panel(false, 0.50, 14, 24))
-	cols.add_child(p_card)
+	lan_lobby_view.add_child(p_card)
 
 	var pv := VBoxContainer.new()
 	pv.add_theme_constant_override("separation", 12)
 	p_card.add_child(pv)
 
 	lan_lobby_title_lbl = Label.new()
-	lan_lobby_title_lbl.text = "SALON LAN"
-	lan_lobby_title_lbl.add_theme_font_size_override("font_size", 14)
+	lan_lobby_title_lbl.text = "PILOTES CONNECTÉS AU SALON"
+	lan_lobby_title_lbl.add_theme_font_size_override("font_size", 15)
 	lan_lobby_title_lbl.add_theme_color_override("font_color", Color.WHITE)
 	pv.add_child(lan_lobby_title_lbl)
 	pv.add_child(LuzorTheme.make_hairline())
@@ -2652,38 +2658,6 @@ func _build_page_lan() -> Control:
 	lan_players_list.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	lan_players_list.add_theme_constant_override("separation", 8)
 	pv.add_child(lan_players_list)
-
-	var c_card := PanelContainer.new()
-	c_card.custom_minimum_size = Vector2(360, 0)
-	c_card.add_theme_stylebox_override("panel", LuzorTheme.make_glass_panel(false, 0.50, 14, 24))
-	cols.add_child(c_card)
-
-	var cv := VBoxContainer.new()
-	cv.add_theme_constant_override("separation", 12)
-	c_card.add_child(cv)
-
-	var ch := Label.new()
-	ch.text = "PARAMÈTRES DU SALON"
-	ch.add_theme_font_size_override("font_size", 12)
-	ch.add_theme_color_override("font_color", LuzorTheme.COL_MUTED)
-	cv.add_child(ch)
-	cv.add_child(LuzorTheme.make_hairline())
-
-	lan_cfg_track_btn = LuzorTheme.make_glass_button("", Vector2(0, 42), 12)
-	lan_cfg_track_btn.pressed.connect(_on_lan_cycle_track)
-	cv.add_child(lan_cfg_track_btn)
-
-	lan_cfg_tod_btn = LuzorTheme.make_glass_button("", Vector2(0, 42), 12)
-	lan_cfg_tod_btn.pressed.connect(_on_lan_toggle_tod)
-	cv.add_child(lan_cfg_tod_btn)
-
-	lan_cfg_laps_btn = LuzorTheme.make_glass_button("", Vector2(0, 42), 12)
-	lan_cfg_laps_btn.pressed.connect(_on_lan_cycle_laps)
-	cv.add_child(lan_cfg_laps_btn)
-
-	lan_cfg_pwr_btn = LuzorTheme.make_glass_button("", Vector2(0, 42), 12)
-	lan_cfg_pwr_btn.pressed.connect(_on_lan_toggle_pwr)
-	cv.add_child(lan_cfg_pwr_btn)
 
 	var l_bar := HBoxContainer.new()
 	l_bar.add_theme_constant_override("separation", 12)
@@ -2697,16 +2671,138 @@ func _build_page_lan() -> Control:
 	sp_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	l_bar.add_child(sp_l)
 
+	lan_lobby_wait_lbl = Label.new()
+	lan_lobby_wait_lbl.text = "En attente que l'hôte passe au choix des véhicules..."
+	lan_lobby_wait_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	lan_lobby_wait_lbl.add_theme_font_size_override("font_size", 12)
+	lan_lobby_wait_lbl.add_theme_color_override("font_color", LuzorTheme.COL_MUTED)
+	l_bar.add_child(lan_lobby_wait_lbl)
+
+	lan_next_veh_btn = LuzorTheme.make_primary_cta("SUIVANT : CHOISIR VÉHICULES  →", Vector2(285, 46), 12)
+	lan_next_veh_btn.pressed.connect(_on_lan_go_vehicles)
+	l_bar.add_child(lan_next_veh_btn)
+
+	# --- VIEW 3: REAL VEHICLE SELECTION + AI/TRACK RULES (After Everyone Connected!) ---
+	lan_vehicles_view = VBoxContainer.new()
+	lan_vehicles_view.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	(lan_vehicles_view as VBoxContainer).add_theme_constant_override("separation", 16)
+	lan_vehicles_view.visible = false
+	main_v.add_child(lan_vehicles_view)
+
+	var vcols := HBoxContainer.new()
+	vcols.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	vcols.add_theme_constant_override("separation", 22)
+	lan_vehicles_view.add_child(vcols)
+
+	# Left: Pick MY real vehicle + see everyone's chosen vehicle!
+	var v_left := PanelContainer.new()
+	v_left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	v_left.add_theme_stylebox_override("panel", LuzorTheme.make_glass_panel(false, 0.50, 14, 24))
+	vcols.add_child(v_left)
+
+	var vlv := VBoxContainer.new()
+	vlv.add_theme_constant_override("separation", 12)
+	v_left.add_child(vlv)
+
+	var vh := Label.new()
+	vh.text = "CHOISISSEZ VOTRE VÉHICULE"
+	vh.add_theme_font_size_override("font_size", 13)
+	vh.add_theme_color_override("font_color", Color.WHITE)
+	vlv.add_child(vh)
+	vlv.add_child(LuzorTheme.make_hairline())
+
+	var car_pick_h := HBoxContainer.new()
+	car_pick_h.add_theme_constant_override("separation", 10)
+	vlv.add_child(car_pick_h)
+
+	var prev_c := LuzorTheme.make_glass_button("←", Vector2(56, 44), 16)
+	prev_c.pressed.connect(_on_lan_cycle_my_car.bind(-1))
+	car_pick_h.add_child(prev_c)
+
+	lan_my_car_lbl = Label.new()
+	lan_my_car_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lan_my_car_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lan_my_car_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	lan_my_car_lbl.add_theme_font_size_override("font_size", 16)
+	lan_my_car_lbl.add_theme_color_override("font_color", Color.WHITE)
+	car_pick_h.add_child(lan_my_car_lbl)
+
+	var next_c := LuzorTheme.make_glass_button("→", Vector2(56, 44), 16)
+	next_c.pressed.connect(_on_lan_cycle_my_car.bind(1))
+	car_pick_h.add_child(next_c)
+
+	vlv.add_child(LuzorTheme.make_hairline())
+
+	var vp_hdr := Label.new()
+	vp_hdr.text = "GRILLE DES PILOTES"
+	vp_hdr.add_theme_font_size_override("font_size", 11)
+	vp_hdr.add_theme_color_override("font_color", LuzorTheme.COL_MUTED)
+	vlv.add_child(vp_hdr)
+
+	lan_veh_players_list = VBoxContainer.new()
+	lan_veh_players_list.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	lan_veh_players_list.add_theme_constant_override("separation", 6)
+	vlv.add_child(lan_veh_players_list)
+
+	# Right: Track, AI Rivals, Laps, Powerups (Host controls, Clients see live!)
+	var c_card := PanelContainer.new()
+	c_card.custom_minimum_size = Vector2(360, 0)
+	c_card.add_theme_stylebox_override("panel", LuzorTheme.make_glass_panel(false, 0.50, 14, 24))
+	vcols.add_child(c_card)
+
+	var cv := VBoxContainer.new()
+	cv.add_theme_constant_override("separation", 10)
+	c_card.add_child(cv)
+
+	var ch := Label.new()
+	ch.text = "CIRCUIT & RÈGLES IA"
+	ch.add_theme_font_size_override("font_size", 12)
+	ch.add_theme_color_override("font_color", LuzorTheme.COL_MUTED)
+	cv.add_child(ch)
+	cv.add_child(LuzorTheme.make_hairline())
+
+	lan_cfg_track_btn = LuzorTheme.make_glass_button("", Vector2(0, 40), 11)
+	lan_cfg_track_btn.pressed.connect(_on_lan_cycle_track)
+	cv.add_child(lan_cfg_track_btn)
+
+	lan_cfg_tod_btn = LuzorTheme.make_glass_button("", Vector2(0, 40), 11)
+	lan_cfg_tod_btn.pressed.connect(_on_lan_toggle_tod)
+	cv.add_child(lan_cfg_tod_btn)
+
+	lan_cfg_ai_btn = LuzorTheme.make_glass_button("", Vector2(0, 40), 11)
+	lan_cfg_ai_btn.pressed.connect(_on_lan_cycle_ai)
+	cv.add_child(lan_cfg_ai_btn)
+
+	lan_cfg_laps_btn = LuzorTheme.make_glass_button("", Vector2(0, 40), 11)
+	lan_cfg_laps_btn.pressed.connect(_on_lan_cycle_laps)
+	cv.add_child(lan_cfg_laps_btn)
+
+	lan_cfg_pwr_btn = LuzorTheme.make_glass_button("", Vector2(0, 40), 11)
+	lan_cfg_pwr_btn.pressed.connect(_on_lan_toggle_pwr)
+	cv.add_child(lan_cfg_pwr_btn)
+
+	var v_bar := HBoxContainer.new()
+	v_bar.add_theme_constant_override("separation", 12)
+	lan_vehicles_view.add_child(v_bar)
+
+	lan_back_lobby_btn = LuzorTheme.make_glass_button("←  RETOUR AU SALON", Vector2(200, 44), 12)
+	lan_back_lobby_btn.pressed.connect(_on_lan_back_to_lobby)
+	v_bar.add_child(lan_back_lobby_btn)
+
+	var sp_v := Control.new()
+	sp_v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	v_bar.add_child(sp_v)
+
 	lan_wait_lbl = Label.new()
 	lan_wait_lbl.text = "En attente du lancement par l'hôte..."
 	lan_wait_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	lan_wait_lbl.add_theme_font_size_override("font_size", 13)
 	lan_wait_lbl.add_theme_color_override("font_color", LuzorTheme.COL_MUTED)
-	l_bar.add_child(lan_wait_lbl)
+	v_bar.add_child(lan_wait_lbl)
 
 	lan_launch_btn = LuzorTheme.make_primary_cta("LANCER LA COURSE LAN", Vector2(250, 46), 13)
 	lan_launch_btn.pressed.connect(_on_lan_launch_pressed)
-	l_bar.add_child(lan_launch_btn)
+	v_bar.add_child(lan_launch_btn)
 
 	return root
 
@@ -2727,11 +2823,13 @@ func _connect_network_signals() -> void:
 
 
 func _refresh_lan_page() -> void:
-	if lan_browser_view == null or lan_lobby_view == null:
+	if lan_browser_view == null or lan_lobby_view == null or lan_vehicles_view == null:
 		return
 	var in_lobby := NetworkManager.is_lan_active
+	var step_str := str(NetworkManager.session_config.get("step", "LOBBY"))
 	lan_browser_view.visible = not in_lobby
-	lan_lobby_view.visible = in_lobby
+	lan_lobby_view.visible = in_lobby and (step_str != "VEHICLES")
+	lan_vehicles_view.visible = in_lobby and (step_str == "VEHICLES")
 	if not in_lobby:
 		_on_lan_hosts_updated(NetworkManager.get_discovered_hosts_list())
 	else:
@@ -2840,40 +2938,67 @@ func _on_lan_leave_pressed() -> void:
 func _on_lan_lobby_updated(p_dict: Dictionary, cfg: Dictionary) -> void:
 	if lan_players_list == null:
 		return
+	var step_str := str(cfg.get("step", "LOBBY"))
+	if lan_lobby_view and lan_vehicles_view and NetworkManager.is_lan_active:
+		lan_browser_view.visible = false
+		lan_lobby_view.visible = (step_str != "VEHICLES")
+		lan_vehicles_view.visible = (step_str == "VEHICLES")
+
 	if lan_lobby_title_lbl:
-		lan_lobby_title_lbl.text = "PILOTES DANS LE SALON (%d / %d)" % [p_dict.size(), NetworkManager.MAX_PLAYERS]
+		lan_lobby_title_lbl.text = "PILOTES CONNECTÉS AU SALON (%d / %d)" % [p_dict.size(), NetworkManager.MAX_PLAYERS]
 	for ch in lan_players_list.get_children():
 		ch.queue_free()
+	if lan_veh_players_list:
+		for ch in lan_veh_players_list.get_children():
+			ch.queue_free()
+
 	var ids: Array = p_dict.keys()
 	ids.sort()
 	for pid in ids:
 		var pinfo: Dictionary = p_dict[pid]
 		var cspec: Dictionary = CarDatabase.get_car(str(pinfo.get("car_id", "kora_swift")))
-		var row := PanelContainer.new()
-		row.add_theme_stylebox_override("panel", LuzorTheme.make_glass_panel(int(pid) == 1, 0.38, 8, 12))
-		lan_players_list.add_child(row)
-		var rh := HBoxContainer.new()
-		row.add_child(rh)
-		var nl := Label.new()
-		nl.text = str(pinfo.get("name", "Pilote")).to_upper()
-		nl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		nl.add_theme_font_size_override("font_size", 13)
-		nl.add_theme_color_override("font_color", Color.WHITE)
-		rh.add_child(nl)
-		var cl := Label.new()
-		cl.text = "%s  •  %s" % [str(cspec["name"]).to_upper(), "HÔTE" if int(pid) == 1 else "PRÊT"]
-		cl.add_theme_font_size_override("font_size", 11)
-		cl.add_theme_color_override("font_color", LuzorTheme.COL_MUTED)
-		rh.add_child(cl)
+		for target_list in [lan_players_list, lan_veh_players_list]:
+			if target_list == null:
+				continue
+			var row := PanelContainer.new()
+			row.add_theme_stylebox_override("panel", LuzorTheme.make_glass_panel(int(pid) == 1, 0.38, 8, 10))
+			target_list.add_child(row)
+			var rh := HBoxContainer.new()
+			row.add_child(rh)
+			var nl := Label.new()
+			nl.text = str(pinfo.get("name", "Pilote")).to_upper()
+			nl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			nl.add_theme_font_size_override("font_size", 12)
+			nl.add_theme_color_override("font_color", Color.WHITE)
+			rh.add_child(nl)
+			var cl := Label.new()
+			cl.text = "%s  •  %s" % [str(cspec["name"]).to_upper(), "HÔTE" if int(pid) == 1 else "CONNECTÉ"]
+			cl.add_theme_font_size_override("font_size", 11)
+			cl.add_theme_color_override("font_color", LuzorTheme.COL_MUTED)
+			rh.add_child(cl)
+
+	var my_spec: Dictionary = CarDatabase.get_car(GameState.equipped_car_id)
+	if lan_my_car_lbl:
+		lan_my_car_lbl.text = "%s  (CLASSE %s)" % [str(my_spec["name"]).to_upper(), str(my_spec["car_class"])]
 
 	var tspec: Dictionary = TrackDatabase.get_track(str(cfg.get("track_id", "douala_port")))
 	var is_h := NetworkManager.is_host
+	if lan_next_veh_btn:
+		lan_next_veh_btn.visible = is_h
+	if lan_lobby_wait_lbl:
+		lan_lobby_wait_lbl.visible = not is_h
+	if lan_back_lobby_btn:
+		lan_back_lobby_btn.text = "←  RETOUR AU SALON" if is_h else "QUITTER LE SALON"
 	if lan_cfg_track_btn:
 		lan_cfg_track_btn.text = "CIRCUIT : %s" % str(tspec["name"]).to_upper()
 		lan_cfg_track_btn.disabled = not is_h
 	if lan_cfg_tod_btn:
 		lan_cfg_tod_btn.text = "AMBIANCE : %s" % ("NUIT NÉON" if str(cfg.get("time_of_day", "DAY")) == "NIGHT" else "JOUR")
 		lan_cfg_tod_btn.disabled = not is_h
+	if lan_cfg_ai_btn:
+		var ai_n := int(cfg.get("ai_count", 2))
+		lan_cfg_ai_btn.text = "RIVAUX IA : SANS IA (0)" if ai_n == 0 else "RIVAUX IA : %d VOITURES" % ai_n
+		lan_cfg_ai_btn.disabled = not is_h
 	if lan_cfg_laps_btn:
 		lan_cfg_laps_btn.text = "TOURS : %d" % int(cfg.get("laps", 3))
 		lan_cfg_laps_btn.disabled = not is_h
@@ -2884,6 +3009,45 @@ func _on_lan_lobby_updated(p_dict: Dictionary, cfg: Dictionary) -> void:
 		lan_launch_btn.visible = is_h
 	if lan_wait_lbl:
 		lan_wait_lbl.visible = not is_h
+
+
+func _on_lan_go_vehicles() -> void:
+	if not NetworkManager.is_host:
+		return
+	_play_ui_sfx(SFX_CONFIRM)
+	NetworkManager.host_set_lobby_step("VEHICLES")
+
+
+func _on_lan_back_to_lobby() -> void:
+	if NetworkManager.is_host:
+		_play_ui_sfx(SFX_CLICK)
+		NetworkManager.host_set_lobby_step("LOBBY")
+	else:
+		_on_lan_leave_pressed()
+
+
+func _on_lan_cycle_my_car(dir: int) -> void:
+	_play_ui_sfx(SFX_CLICK)
+	var cur_idx := 0
+	for i in range(CarDatabase.CARS.size()):
+		if str(CarDatabase.CARS[i]["id"]) == GameState.equipped_car_id:
+			cur_idx = i
+			break
+	var nxt_id := str(CarDatabase.CARS[(cur_idx + dir + CarDatabase.CARS.size()) % CarDatabase.CARS.size()]["id"])
+	GameState.equipped_car_id = nxt_id
+	GameState.save_profile()
+	_spawn_showroom_car(nxt_id)
+	NetworkManager.update_my_car(nxt_id)
+
+
+func _on_lan_cycle_ai() -> void:
+	if not NetworkManager.is_host:
+		return
+	_play_ui_sfx(SFX_CLICK)
+	var c := NetworkManager.session_config
+	var cur := int(c.get("ai_count", 2))
+	var nxt := 2 if cur == 0 else (4 if cur == 2 else 0)
+	NetworkManager.update_host_config(str(c["track_id"]), str(c["time_of_day"]), int(c["laps"]), bool(c["powerups"]), nxt, str(c["ai_diff"]))
 
 
 func _on_lan_cycle_track() -> void:

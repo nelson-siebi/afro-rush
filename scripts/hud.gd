@@ -67,6 +67,7 @@ var lock_label: Label
 var track_curve: Curve3D
 var player_node: Node3D
 var rival_nodes: Array[AICar] = []
+var remote_nodes: Array[Node3D] = []
 
 
 class MinimapControl extends Control:
@@ -108,7 +109,13 @@ class MinimapControl extends Control:
 		for ai in hud_ref.rival_nodes:
 			if is_instance_valid(ai):
 				var rp := center + (Vector2(ai.global_position.x, ai.global_position.z) - mid) * scale_f
-				draw_circle(rp, 3.6, Color(0.75, 0.80, 0.88, 0.85))
+				draw_circle(rp, 3.6, Color(0.95, 0.56, 0.20, 0.90))
+
+		for rc in hud_ref.remote_nodes:
+			if is_instance_valid(rc):
+				var lp := center + (Vector2(rc.global_position.x, rc.global_position.z) - mid) * scale_f
+				draw_circle(lp, 4.8, Color(0.22, 0.72, 1.0))
+				draw_arc(lp, 4.8, 0, TAU, 16, Color.WHITE, 1.2)
 
 		if is_instance_valid(hud_ref.player_node):
 			var pp := center + (Vector2(hud_ref.player_node.global_position.x, hud_ref.player_node.global_position.z) - mid) * scale_f
@@ -701,10 +708,11 @@ func set_countdown_text(txt: String, col: Color = Color(1.0, 0.85, 0.25)) -> voi
 	countdown_label.add_theme_color_override("font_color", col)
 
 
-func bind_mirror_and_minimap(main_world: World3D, mirror_cam: Camera3D, curve: Curve3D, p_node: Node3D, ai_list: Array[AICar]) -> void:
+func bind_mirror_and_minimap(main_world: World3D, mirror_cam: Camera3D, curve: Curve3D, p_node: Node3D, ai_list: Array[AICar], p_remotes: Array[Node3D] = []) -> void:
 	track_curve = curve
 	player_node = p_node
 	rival_nodes = ai_list
+	remote_nodes = p_remotes
 	mirror_viewport.world_3d = main_world
 	if mirror_cam.get_parent():
 		mirror_cam.reparent(mirror_viewport, false)

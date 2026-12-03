@@ -13,6 +13,7 @@ var track_spec: Dictionary = {}
 var path: Path3D
 var checkpoints: Array[Area3D] = []
 var spawn_transforms: Array[Transform3D] = []
+var multi_spawn_transforms: Array[Transform3D] = []
 var gantry_light_mats: Array[StandardMaterial3D] = []
 
 const TrackDatabase = preload("res://scripts/data/track_database.gd")
@@ -386,26 +387,83 @@ func _build_start_gantry_and_grid() -> void:
 		gantry.add_child(pod)
 		gantry_light_mats.append(lmat)
 
-	# Painted white Start/Finish strip across road
-	var start_strip := MeshInstance3D.new()
-	var sbox := BoxMesh.new()
-	sbox.size = Vector3(track_width - 1.2, 0.01, 1.4)
-	start_strip.mesh = sbox
-	start_strip.position = Vector3(0, 0.032, 0)
-	start_strip.material_override = line_mat
-	gantry.add_child(start_strip)
+	# High-Contrast Checkered Black & White Start/Finish Strip + Side Plaques ("DÉPART / ARRIVÉE")
+	var dark_sq_mat := StandardMaterial3D.new()
+	dark_sq_mat.albedo_color = Color(0.05, 0.06, 0.08)
+	dark_sq_mat.roughness = 0.65
 
-	# Authentic BLUR 2x2 Staggered Starting Grid (6 slots: P1..P5 AI ahead, P6 Player at the back of the pack!)
-	# Slot order in spawn_transforms: [0] = Player (P6), [1..5] = AI Rivals (P1..P5)
+	var road_span := track_width - 1.4
+	var cols_n := 14
+	var sq_w := road_span / float(cols_n)
+	for row_i in range(2):
+		for col_i in range(cols_n):
+			var sq := MeshInstance3D.new()
+			var sbox := BoxMesh.new()
+			sbox.size = Vector3(sq_w, 0.014, 0.95)
+			sq.mesh = sbox
+			var x_pos := -road_span * 0.5 + (float(col_i) + 0.5) * sq_w
+			var z_pos := -0.48 + float(row_i) * 0.96
+			sq.position = Vector3(x_pos, 0.036, z_pos)
+			sq.material_override = line_mat if ((row_i + col_i) % 2 == 0) else dark_sq_mat
+			gantry.add_child(sq)
+
+	# Overhead Gantry Banner + 2 Side Plaques ("DÉPART / ARRIVÉE")
+	var top_banner := Label3D.new()
+	top_banner.text = "LUZOR   •   DÉPART / ARRIVÉE"
+	top_banner.position = Vector3(0.0, 8.15, 0.52)
+	top_banner.font_size = 54
+	top_banner.outline_size = 10
+	top_banner.modulate = Color(0.96, 0.98, 1.0)
+	gantry.add_child(top_banner)
+
+	var plaque_mat := StandardMaterial3D.new()
+	plaque_mat.albedo_color = Color(0.06, 0.08, 0.11)
+	plaque_mat.roughness = 0.35
+	plaque_mat.metallic = 0.45
+	for side_s: float in [-1.0, 1.0]:
+		var plaque := MeshInstance3D.new()
+		var pbox := BoxMesh.new()
+		pbox.size = Vector3(2.8, 1.15, 0.18)
+		plaque.mesh = pbox
+		plaque.position = Vector3(side_s * (hw + 1.85), 2.55, 0.30)
+		plaque.material_override = plaque_mat
+		gantry.add_child(plaque)
+
+		var pl_lbl := Label3D.new()
+		pl_lbl.text = "DÉPART\nARRIVÉE"
+		pl_lbl.position = Vector3(side_s * (hw + 1.85), 2.55, 0.42)
+		pl_lbl.font_size = 38
+		pl_lbl.outline_size = 8
+		pl_lbl.modulate = Color(0.14, 0.90, 0.30)
+		gantry.add_child(pl_lbl)
+
+	# Authentic BLUR 2x2 Staggered Starting Grid (Solo: Player at P6; Multi/LAN: Players Side-by-Side on Front Row!)
 	spawn_transforms.clear()
+	multi_spawn_transforms.clear()
 	var p_slots := [
-		Vector2(3.4, START_LINE_OFFSET - 38.0),  # Player = P6 (Right column, back row — sees all 5 rivals ahead!)
-		Vector2(-3.4, START_LINE_OFFSET - 6.5),  # Rival 0 = P1 (Pole position, Left)
-		Vector2(3.4, START_LINE_OFFSET - 12.5),  # Rival 1 = P2 (Front row staggered, Right)
-		Vector2(-3.4, START_LINE_OFFSET - 19.0), # Rival 2 = P3 (Row 2, Left)
-		Vector2(3.4, START_LINE_OFFSET - 25.0),  # Rival 3 = P4 (Row 2, Right)
-		Vector2(-3.4, START_LINE_OFFSET - 31.5), # Rival 4 = P5 (Row 3, Left)
+		Vector2(3.4, START_LINE_OFFSET - 38.0),  # Solo Player = P6 (back row)
+		Vector2(-3.4, START_LINE_OFFSET - 6.5),  # P1 Front Left
+		Vector2(3.4, START_LINE_OFFSET - 12.5),  # P2 Front Right
+		Vector2(-3.4, START_LINE_OFFSET - 19.0), # P3 Row 2 Left
+		Vector2(3.4, START_LINE_OFFSET - 25.0),  # P4 Row 2 Right
+		Vector2(-3.4, START_LINE_OFFSET - 31.5), # P5 Row 3 Left
 	]
+	var m_slots := [
+		Vector2(-3.4, START_LINE_OFFSET - 6.5),  # Multi J1 = Front Row Left (side-by-side with J2!)
+		Vector2(3.4, START_LINE_OFFSET - 6.5),   # Multi J2 = Front Row Right (exact same starting line!)
+		Vector2(-3.4, START_LINE_OFFSET - 14.0), # Multi J3 = Row 2 Left
+		Vector2(3.4, START_LINE_OFFSET - 14.0),  # Multi J4 = Row 2 Right
+		Vector2(-3.4, START_LINE_OFFSET - 21.5), # Multi Slot 5 = Row 3 Left
+		Vector2(3.4, START_LINE_OFFSET - 21.5),  # Multi Slot 6 = Row 3 Right
+	]
+
+	for slot: Vector2 in m_slots:
+		var mxf := path.curve.sample_baked_with_rotation(slot.y)
+		var mfwd := -mxf.basis.z.normalized()
+		var mright := mfwd.cross(Vector3.UP).normalized()
+		mxf.basis = Basis(mright, Vector3.UP, -mfwd)
+		mxf.origin += mright * slot.x + Vector3(0, 0.04, 0)
+		multi_spawn_transforms.append(mxf)
 
 	for slot: Vector2 in p_slots:
 		var xf := path.curve.sample_baked_with_rotation(slot.y)

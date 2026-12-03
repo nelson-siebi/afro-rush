@@ -131,6 +131,7 @@ var nitro_gauge: float = 0.0
 var current_lap: int = 1
 var total_laps: int = 3
 var input_device: String = "AUTO" # "AUTO", "KB1", "KB2", "JOY0", "JOY1", "JOY2", "JOY3"
+var driver_tag: String = ""
 var last_checkpoint: int = 0
 var race_position: int = 6
 var total_racers: int = 6
@@ -179,6 +180,16 @@ func _ready() -> void:
 	bumper_mats = built["bumper_mats"]
 	bumper_label = built.get("bumper_label") as Label3D
 	add_child(visuals)
+
+	if driver_tag != "":
+		var tag_3d := Label3D.new()
+		tag_3d.text = driver_tag.to_upper()
+		tag_3d.position = Vector3(0.0, 2.05, 0.0)
+		tag_3d.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		tag_3d.font_size = 34
+		tag_3d.outline_size = 8
+		tag_3d.modulate = Color(0.96, 0.98, 1.0)
+		add_child(tag_3d)
 
 	if drift_particles and GameState.selected_track_id == "savane_nord":
 		var pm := drift_particles.process_material as ParticleProcessMaterial
