@@ -3,12 +3,33 @@ class_name RaceHUD
 
 const LuzorTheme = preload("res://scripts/ui/luzor_theme.gd")
 
+const STICKERS: Array[String] = [
+	"GG !",
+	"BIEN JOUÉ",
+	"OUPS !",
+	"À BIENTÔT !",
+	"CHOC !",
+	"ESQUIVÉ !",
+	"DERNIER TOUR",
+	"REVANCHE ?",
+]
+
 signal resume_requested()
 signal restart_requested()
 signal menu_requested()
+signal sticker_selected(sticker_text: String)
 
 var pause_overlay: ColorRect
 var results_overlay: ColorRect
+var sticker_wheel_root: Control
+var sticker_mute_btn: Button
+var sticker_toast_panel: PanelContainer
+var sticker_toast_lbl: Label
+var tutorial_panel: PanelContainer
+var tutorial_step_lbl: Label
+var tutorial_title_lbl: Label
+var tutorial_desc_lbl: Label
+var tutorial_bar: ProgressBar
 var res_rank_lbl: Label
 var res_time_lbl: Label
 var res_rewards_lbl: Label
@@ -503,11 +524,12 @@ void fragment() {
 	ctrl.offset_right = 480
 	ctrl.offset_bottom = -6
 	ctrl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	ctrl.text = "ZQSD/Flèches : Conduire • Espace : Drift • E/Clic G : Pouvoir • V : Tir Arrière • 1/2/3 ou Tab : Slot • X : Jeter • Shift : Nitro"
-	ctrl.add_theme_font_size_override("font_size", 12)
-	ctrl.add_theme_color_override("font_color", Color(0.90, 0.94, 0.98, 0.80))
+	ctrl.text = "ZQSD/Flèches : Conduire • Espace : Drift • E : Pouvoir • V : Tir Arrière • Shift : Nitro • T : Réactions"
+	ctrl.add_theme_font_size_override("font_size", 11)
+	ctrl.add_theme_color_override("font_color", Color(0.90, 0.94, 0.98, 0.72))
 	add_child(ctrl)
 
+	_build_sticker_wheel_and_tutorial()
 	_build_pause_and_results_overlays()
 
 
@@ -799,9 +821,173 @@ func update_hud(
 		minimap_drawer.queue_redraw()
 
 
+func _build_sticker_wheel_and_tutorial() -> void:
+	# 1. F10 — 8-Sticker Radial Wheel (Monochrome Smoked-Glass Hub)
+	sticker_wheel_root = Control.new()
+	sticker_wheel_root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	sticker_wheel_root.visible = false
+	add_child(sticker_wheel_root)
+
+	var dim := ColorRect.new()
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dim.color = Color(0.02, 0.03, 0.05, 0.42)
+	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	sticker_wheel_root.add_child(dim)
+
+	var hub := Control.new()
+	hub.anchor_left = 0.5; hub.anchor_right = 0.5
+	hub.anchor_top = 0.5; hub.anchor_bottom = 0.5
+	hub.offset_left = -220; hub.offset_right = 220
+	hub.offset_top = -195; hub.offset_bottom = 195
+	sticker_wheel_root.add_child(hub)
+
+	var center_card := PanelContainer.new()
+	center_card.position = Vector2(142, 162)
+	center_card.custom_minimum_size = Vector2(156, 66)
+	center_card.add_theme_stylebox_override("panel", LuzorTheme.make_glass_panel(false, 0.84, 32, 10))
+	hub.add_child(center_card)
+
+	var c_lbl := Label.new()
+	c_lbl.text = "RÉACTIONS\n[1 – 8]"
+	c_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	c_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	c_lbl.add_theme_font_size_override("font_size", 11)
+	c_lbl.add_theme_color_override("font_color", LuzorTheme.COL_TEXT)
+	center_card.add_child(c_lbl)
+
+	var center_pt := Vector2(220, 195)
+	var radius_x := 162.0
+	var radius_y := 134.0
+	for i in range(STICKERS.size()):
+		var ang := -PI * 0.5 + float(i) * (TAU / float(STICKERS.size()))
+		var btn_w := 124.0
+		var btn_h := 38.0
+		var b := LuzorTheme.make_glass_button("[%d] %s" % [i + 1, STICKERS[i]], Vector2(btn_w, btn_h), 11)
+		b.position = center_pt + Vector2(cos(ang) * radius_x - btn_w * 0.5, sin(ang) * radius_y - btn_h * 0.5)
+		b.pressed.connect(trigger_sticker_by_index.bind(i))
+		hub.add_child(b)
+
+	sticker_mute_btn = LuzorTheme.make_glass_button("", Vector2(190, 32), 10)
+	sticker_mute_btn.position = Vector2(125, 360)
+	sticker_mute_btn.pressed.connect(_on_toggle_stickers_mute)
+	hub.add_child(sticker_mute_btn)
+	_refresh_sticker_mute_btn()
+
+	# Sticker Feed Toast (Top-Left below Position)
+	sticker_toast_panel = PanelContainer.new()
+	sticker_toast_panel.offset_left = 28; sticker_toast_panel.offset_top = 136
+	sticker_toast_panel.visible = false
+	sticker_toast_panel.add_theme_stylebox_override("panel", LuzorTheme.make_glass_panel(true, 0.72, 10, 12))
+	add_child(sticker_toast_panel)
+
+	sticker_toast_lbl = Label.new()
+	sticker_toast_lbl.add_theme_font_size_override("font_size", 13)
+	sticker_toast_lbl.add_theme_color_override("font_color", Color.WHITE)
+	sticker_toast_panel.add_child(sticker_toast_lbl)
+
+	# 2. F12 — Interactive Guided Tutorial Card (Top-Center below Mirror)
+	tutorial_panel = PanelContainer.new()
+	tutorial_panel.anchor_left = 0.5; tutorial_panel.anchor_right = 0.5
+	tutorial_panel.offset_left = -280; tutorial_panel.offset_right = 280
+	tutorial_panel.offset_top = 142; tutorial_panel.offset_bottom = 248
+	tutorial_panel.visible = false
+	tutorial_panel.add_theme_stylebox_override("panel", LuzorTheme.make_glass_panel(false, 0.80, 12, 16))
+	add_child(tutorial_panel)
+
+	var tv := VBoxContainer.new()
+	tv.add_theme_constant_override("separation", 6)
+	tutorial_panel.add_child(tv)
+
+	var th_r := HBoxContainer.new()
+	tv.add_child(th_r)
+
+	tutorial_step_lbl = Label.new()
+	tutorial_step_lbl.add_theme_font_size_override("font_size", 11)
+	tutorial_step_lbl.add_theme_color_override("font_color", LuzorTheme.COL_ACCENT)
+	th_r.add_child(tutorial_step_lbl)
+
+	var sp_t := Control.new(); sp_t.size_flags_horizontal = Control.SIZE_EXPAND_FILL; th_r.add_child(sp_t)
+
+	tutorial_title_lbl = Label.new()
+	tutorial_title_lbl.add_theme_font_size_override("font_size", 13)
+	tutorial_title_lbl.add_theme_color_override("font_color", Color.WHITE)
+	th_r.add_child(tutorial_title_lbl)
+
+	tutorial_desc_lbl = Label.new()
+	tutorial_desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	tutorial_desc_lbl.add_theme_font_size_override("font_size", 12)
+	tutorial_desc_lbl.add_theme_color_override("font_color", LuzorTheme.COL_MUTED)
+	tv.add_child(tutorial_desc_lbl)
+
+	tutorial_bar = LuzorTheme.make_progress_bar(100.0)
+	tutorial_bar.custom_minimum_size = Vector2(0, 6)
+	tv.add_child(tutorial_bar)
+
+
+func _refresh_sticker_mute_btn() -> void:
+	if sticker_mute_btn:
+		sticker_mute_btn.text = "RÉACTIONS : COUPÉES" if GameState.stickers_muted else "RÉACTIONS : ACTIVES"
+		LuzorTheme.set_glass_button_active(sticker_mute_btn, GameState.stickers_muted)
+
+
+func _on_toggle_stickers_mute() -> void:
+	GameState.stickers_muted = not GameState.stickers_muted
+	GameState.save_profile()
+	_refresh_sticker_mute_btn()
+
+
+func is_sticker_wheel_open() -> bool:
+	return sticker_wheel_root != null and sticker_wheel_root.visible
+
+
+func toggle_sticker_wheel(force_state: int = -1) -> void:
+	if sticker_wheel_root == null:
+		return
+	if force_state == 0:
+		sticker_wheel_root.visible = false
+	elif force_state == 1:
+		sticker_wheel_root.visible = true
+	else:
+		sticker_wheel_root.visible = not sticker_wheel_root.visible
+
+
+func trigger_sticker_by_index(idx: int) -> void:
+	if idx < 0 or idx >= STICKERS.size():
+		return
+	toggle_sticker_wheel(0)
+	emit_signal("sticker_selected", STICKERS[idx])
+
+
+func show_sticker_toast(sender_name: String, txt: String) -> void:
+	if GameState.stickers_muted or sticker_toast_panel == null or sticker_toast_lbl == null:
+		return
+	sticker_toast_lbl.text = "%s  •  %s" % [sender_name.to_upper(), txt.to_upper()]
+	sticker_toast_panel.visible = true
+	sticker_toast_panel.modulate.a = 1.0
+	var tw := create_tween()
+	tw.tween_interval(2.4)
+	tw.tween_property(sticker_toast_panel, "modulate:a", 0.0, 0.35)
+	tw.chain().tween_callback(func(): sticker_toast_panel.visible = false)
+
+
+func set_tutorial_step(step_num: int, total_steps: int, title: String, desc: String, progress: float) -> void:
+	if tutorial_panel == null:
+		return
+	tutorial_panel.visible = true
+	tutorial_step_lbl.text = "TUTORIEL  •  ÉTAPE %d / %d" % [step_num, total_steps]
+	tutorial_title_lbl.text = title.to_upper()
+	tutorial_desc_lbl.text = desc
+	tutorial_bar.value = clampf(progress * 100.0, 0.0, 100.0)
+
+
+func hide_tutorial() -> void:
+	if tutorial_panel:
+		tutorial_panel.visible = false
+
+
 func set_split_screen_minimal(minimal: bool) -> void:
 	for child in get_children():
 		if child is Control:
-			if child == countdown_label or child == pause_overlay or child == results_overlay:
+			if child == countdown_label or child == pause_overlay or child == results_overlay or child == sticker_wheel_root or child == sticker_toast_panel:
 				continue
 			(child as Control).visible = not minimal

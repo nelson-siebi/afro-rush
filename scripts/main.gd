@@ -4,6 +4,7 @@ const CarDatabase = preload("res://scripts/data/car_database.gd")
 const TrackDatabase = preload("res://scripts/data/track_database.gd")
 const CareerDatabase = preload("res://scripts/data/career_database.gd")
 const LuzorTheme = preload("res://scripts/ui/luzor_theme.gd")
+const RemoteCarScript = preload("res://scripts/net/remote_car.gd")
 const HARBOR_HDRI := preload("res://assets/hdri/douala_harbor_2k.hdr")
 const SFX_PICKUP := preload("res://assets/audio/packs/ui_countdown/confirmation_002.ogg")
 const SFX_EXPLOSION := preload("res://assets/audio/packs/impacts/impactMetal_heavy_002.ogg")
@@ -41,11 +42,18 @@ var capture_preview_mode: bool = false
 var capture_shot_path: String = ""
 var capture_aerial_path: String = ""
 var aerial_cam: Camera3D = null
+var capture_show_stickers: bool = false
+var tutorial_step: int = 0
+var tutorial_powerup_got: bool = false
+var tutorial_powerup_fired: bool = false
+var tutorial_sticker_sent: bool = false
+var tutorial_done: bool = false
 
 
 func _ready() -> void:
 	var cli := OS.get_cmdline_args() + OS.get_cmdline_user_args()
 	capture_preview_mode = ("--capture-preview" in cli)
+	capture_show_stickers = ("--show-stickers" in cli)
 	for i in range(cli.size() - 1):
 		if cli[i] == "--capture-shot" or cli[i] == "--capture-race":
 			capture_shot_path = cli[i + 1]
@@ -100,11 +108,25 @@ func _ready() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
-		if not race_is_finished and hud:
-			var next_paused := not get_tree().paused
-			get_tree().paused = next_paused
-			hud.set_pause_visible(next_paused)
+	if event is InputEventKey and event.pressed and not event.echo:
+		var kc := (event as InputEventKey).keycode
+		if kc == KEY_ESCAPE:
+			if hud and hud.is_sticker_wheel_open():
+				hud.toggle_sticker_wheel(0)
+				return
+			if not race_is_finished and hud:
+				var next_paused := not get_tree().paused
+				get_tree().paused = next_paused
+				hud.set_pause_visible(next_paused)
+		elif kc == KEY_T and not get_tree().paused and not race_is_finished and hud:
+			hud.toggle_sticker_wheel()
+			get_viewport().set_input_as_handled()
+		elif hud and hud.is_sticker_wheel_open() and kc >= KEY_1 and kc <= KEY_8:
+			hud.trigger_sticker_by_index(kc - KEY_1)
+			get_viewport().set_input_as_handled()
+	elif event is InputEventJoypadButton and event.pressed and (event as InputEventJoypadButton).button_index == JOY_BUTTON_DPAD_UP:
+		if not get_tree().paused and not race_is_finished and hud:
+			hud.toggle_sticker_wheel()
 
 
 func _physics_process(delta: float) -> void:
@@ -113,6 +135,8 @@ func _physics_process(delta: float) -> void:
 			race_elapsed_sec += delta
 			if GameState.game_mode == "TIME_TRIAL":
 				_update_time_trial_ghost(delta)
+			elif GameState.game_mode == "TUTORIAL":
+				_update_tutorial(delta)
 			elif GameState.game_mode == "LAN" and NetworkManager.is_lan_active:
 				net_sync_timer += delta
 				if net_sync_timer >= 0.04:
@@ -136,6 +160,9 @@ func _physics_process(delta: float) -> void:
 
 	if capture_preview_mode or capture_shot_path != "" or capture_aerial_path != "":
 		frame_counter += 1
+		if capture_show_stickers and frame_counter == 12 and hud:
+			hud.toggle_sticker_wheel(1)
+			hud.show_sticker_toast(GameState.player_name, "BIEN JOUÉ")
 		if capture_aerial_path != "" and frame_counter == 10 and track and track.path:
 			if hud:
 				hud.visible = false
@@ -424,7 +451,12 @@ func _spawn_racers() -> void:
 	player.race_finished.connect(_on_player_race_finished)
 	human_players = [player]
 
-	if GameState.game_mode == "TIME_TRIAL":
+	if GameState.game_mode == "TUTORIAL":
+		# F12 Interactive 5-Step Guided Tutorial (No aggressive rivals, live objectives!)
+		player.total_laps = 1
+		player.powerup_collected.connect(func(_pt): tutorial_powerup_got = true)
+		player.powerup_used.connect(func(_pt): tutorial_powerup_fired = true)
+	elif GameState.game_mode == "TIME_TRIAL":
 		# Solo Time Trial: no weapons, no AI rivals, spawn previous Best Ghost Car!
 		player.powerup_slots = ["", "", ""]
 		player.call("_update_bumper_hud")
@@ -456,14 +488,15 @@ func _spawn_racers() -> void:
 			var c_arr: Array = pinfo.get("color", [0.12, 0.44, 0.92])
 			var r_col := Color(float(c_arr[0]), float(c_arr[1]), float(c_arr[2])) if c_arr.size() >= 3 else Color(0.12, 0.44, 0.92)
 			var r_slot := clampi(int(pinfo.get("slot", 1)), 0, track.spawn_transforms.size() - 1)
-			var rc := RemoteCar.new()
+			var rc: Node3D = RemoteCarScript.new()
 			rc.name = "RemoteCar_%d" % int(pid)
 			add_child(rc)
-			rc.setup(int(pid), str(pinfo.get("name", "Pilote")), str(r_spec.get("model", "res://assets/car/sport_car.glb")), r_col, track.spawn_transforms[r_slot])
+			rc.call("setup", int(pid), str(pinfo.get("name", "Pilote")), str(r_spec.get("model", "res://assets/car/sport_car.glb")), r_col, track.spawn_transforms[r_slot])
 			remote_cars[int(pid)] = rc
 
 		NetworkManager.remote_state_received.connect(_on_lan_remote_state)
 		NetworkManager.remote_weapon_received.connect(_on_lan_remote_weapon)
+		NetworkManager.remote_sticker_received.connect(_on_lan_remote_sticker)
 		NetworkManager.player_left_race.connect(_on_lan_player_left)
 		NetworkManager.host_disconnected.connect(_on_lan_host_disconnected)
 	elif GameState.game_mode == "SPLIT_SCREEN":
@@ -579,6 +612,10 @@ func _spawn_racers() -> void:
 	hud.resume_requested.connect(_on_hud_resume)
 	hud.restart_requested.connect(_on_hud_restart)
 	hud.menu_requested.connect(_on_hud_menu)
+	hud.sticker_selected.connect(_on_local_sticker_selected)
+
+	if GameState.game_mode == "TUTORIAL":
+		_update_tutorial(0.0)
 
 	_run_blur_start_countdown()
 
@@ -603,7 +640,7 @@ func _on_hud_menu() -> void:
 
 func _on_lan_remote_state(peer_id: int, state: Dictionary) -> void:
 	if remote_cars.has(peer_id) and is_instance_valid(remote_cars[peer_id]):
-		(remote_cars[peer_id] as RemoteCar).apply_network_state(state)
+		remote_cars[peer_id].call("apply_network_state", state)
 
 
 func _on_lan_remote_weapon(peer_id: int, weapon_type: String, origin: Vector3, is_rear: bool) -> void:
@@ -613,7 +650,69 @@ func _on_lan_remote_weapon(peer_id: int, weapon_type: String, origin: Vector3, i
 	match weapon_type:
 		"SHOCKWAVE": _on_shockwave(rc)
 		"LIGHTNING": _on_lightning(rc, player, is_rear)
-		"MINE": _on_mine_dropped(origin, rc)
+		"MINE": _on_mine_dropped(origin)
+
+
+func _on_local_sticker_selected(sticker_text: String) -> void:
+	tutorial_sticker_sent = true
+	if countdown_sfx:
+		countdown_sfx.pitch_scale = 1.25
+		countdown_sfx.play()
+	if hud:
+		hud.show_sticker_toast(GameState.player_name, sticker_text)
+	if GameState.game_mode == "LAN" and NetworkManager.is_lan_active:
+		NetworkManager.send_local_sticker(sticker_text)
+
+
+func _on_lan_remote_sticker(peer_id: int, p_name: String, sticker_text: String) -> void:
+	if GameState.stickers_muted:
+		return
+	if hud:
+		hud.show_sticker_toast(p_name, sticker_text)
+	if remote_cars.has(peer_id) and is_instance_valid(remote_cars[peer_id]):
+		remote_cars[peer_id].call("show_sticker_bubble", sticker_text)
+
+
+func _update_tutorial(_delta: float) -> void:
+	if tutorial_done or hud == null or player == null:
+		return
+	var spd_kmh := player.get_planar_velocity().length() * 5.8
+	match tutorial_step:
+		0:
+			var prog := clampf(spd_kmh / 120.0, 0.0, 1.0)
+			hud.set_tutorial_step(1, 5, "Accélération & Direction", "Maintenez Z (ou Gâchette RT) et dépassez 120 km/h.", prog)
+			if spd_kmh >= 120.0:
+				tutorial_step = 1
+				countdown_sfx.pitch_scale = 1.35; countdown_sfx.play()
+		1:
+			var prog := clampf(player.total_drift_time / 1.2, 0.0, 1.0)
+			hud.set_tutorial_step(2, 5, "Drift & Jauge Nitro", "En virage, maintenez ESPACE (ou A/Croix) pendant 1,2 s pour charger la Nitro.", prog)
+			if player.total_drift_time >= 1.2:
+				tutorial_step = 2
+				countdown_sfx.pitch_scale = 1.35; countdown_sfx.play()
+		2:
+			hud.set_tutorial_step(3, 5, "Collecter un Pouvoir", "Roulez sur une icône lumineuse sur la piste pour remplir un slot.", 1.0 if tutorial_powerup_got else 0.15)
+			if tutorial_powerup_got:
+				tutorial_step = 3
+				countdown_sfx.pitch_scale = 1.35; countdown_sfx.play()
+		3:
+			hud.set_tutorial_step(4, 5, "Activer un Pouvoir", "Appuyez sur E (ou X/Carré) pour déclencher votre pouvoir (ou V pour tir arrière).", 1.0 if tutorial_powerup_fired else 0.25)
+			if tutorial_powerup_fired:
+				tutorial_step = 4
+				countdown_sfx.pitch_scale = 1.35; countdown_sfx.play()
+		4:
+			hud.set_tutorial_step(5, 5, "Roue de Réactions", "Appuyez sur T (ou Flèche Haut manette) puis choisissez une réaction [1–8].", 1.0 if tutorial_sticker_sent else 0.35)
+			if tutorial_sticker_sent:
+				tutorial_done = true
+				var bonus := 500 if not GameState.tutorial_completed else 0
+				GameState.tutorial_completed = true
+				GameState.coins += bonus
+				GameState.save_profile()
+				hud.set_tutorial_step(5, 5, "Tutoriel Terminé !", ("Félicitations ! +%d PIÈCES offertes. Retour à l'accueil..." % bonus) if bonus > 0 else "Maîtrise validée ! Retour à l'accueil...", 1.0)
+				countdown_sfx.pitch_scale = 1.5; countdown_sfx.play()
+				await get_tree().create_timer(2.6).timeout
+				if is_inside_tree():
+					get_tree().change_scene_to_file("res://scenes/menu.tscn")
 
 
 func _on_lan_player_left(peer_id: int, player_name: String) -> void:

@@ -6,6 +6,7 @@ signal shockwave_triggered(car_node: Node3D)
 signal lightning_triggered(car_node: Node3D, target_node: Node3D, is_rear: bool)
 signal mine_dropped(origin: Vector3)
 signal powerup_collected(p_type: String)
+signal powerup_used(p_type: String)
 signal lap_changed(new_lap: int)
 signal race_finished()
 
@@ -978,6 +979,7 @@ func collect_powerup(p_type: String) -> bool:
 func _activate_powerup(is_rear: bool = false) -> void:
 	var p_type := powerup_slots[active_slot]
 	powerup_slots[active_slot] = ""
+	emit_signal("powerup_used", p_type)
 	var forward_dir := -global_transform.basis.z.normalized()
 
 	match p_type:

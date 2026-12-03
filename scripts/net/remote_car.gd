@@ -25,6 +25,8 @@ var shield_mesh: MeshInstance3D
 var nitro_glow: MeshInstance3D
 var drift_particles: GPUParticles3D
 var name_label: Label3D
+var sticker_label: Label3D
+var sticker_timer: float = 0.0
 
 
 func setup(p_id: int, p_name: String, m_path: String, col: Color, spawn_xf: Transform3D) -> void:
@@ -55,6 +57,23 @@ func setup(p_id: int, p_name: String, m_path: String, col: Color, spawn_xf: Tran
 	name_label.modulate = Color(0.96, 0.98, 1.0)
 	add_child(name_label)
 
+	sticker_label = Label3D.new()
+	sticker_label.text = ""
+	sticker_label.position = Vector3(0.0, 2.55, 0.0)
+	sticker_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	sticker_label.font_size = 40
+	sticker_label.outline_size = 10
+	sticker_label.modulate = Color(0.14, 0.90, 0.30)
+	sticker_label.visible = false
+	add_child(sticker_label)
+
+
+func show_sticker_bubble(txt: String) -> void:
+	if sticker_label:
+		sticker_label.text = "[ %s ]" % txt.to_upper()
+		sticker_label.visible = true
+		sticker_timer = 2.8
+
 
 func apply_network_state(st: Dictionary) -> void:
 	target_pos = st.get("pos", target_pos)
@@ -76,6 +95,10 @@ func apply_network_state(st: Dictionary) -> void:
 
 
 func _physics_process(delta: float) -> void:
+	if sticker_timer > 0.0:
+		sticker_timer -= delta
+		if sticker_timer <= 0.0 and sticker_label:
+			sticker_label.visible = false
 	if not has_received_state:
 		return
 	# Smooth anti-lag interpolation (snap if teleported > 18m)

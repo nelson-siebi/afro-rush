@@ -642,9 +642,17 @@ func _build_page_home() -> Control:
 	b_gar.pressed.connect(_switch_page.bind(Page.GARAGE, true))
 	row.add_child(b_gar)
 
-	var b_quit := LuzorTheme.make_glass_button("QUITTER", Vector2(320, 36), 11)
+	var row2 := HBoxContainer.new()
+	row2.add_theme_constant_override("separation", 10)
+	v.add_child(row2)
+
+	var b_tut := LuzorTheme.make_glass_button("TUTORIEL", Vector2(155, 38), 11)
+	b_tut.pressed.connect(_on_tutorial_pressed)
+	row2.add_child(b_tut)
+
+	var b_quit := LuzorTheme.make_glass_button("QUITTER", Vector2(155, 38), 11)
 	b_quit.pressed.connect(_on_quit_pressed)
-	v.add_child(b_quit)
+	row2.add_child(b_quit)
 
 	return root
 
@@ -2090,6 +2098,16 @@ func _refresh_race_setup_page() -> void:
 			LuzorTheme.set_glass_button_active(custom_pwr_btn, GameState.custom_powerups_enabled)
 		if custom_laps_btn:
 			custom_laps_btn.text = "NOMBRE DE TOURS : %d" % GameState.custom_laps
+
+
+func _on_tutorial_pressed() -> void:
+	if is_loading_race:
+		return
+	_play_ui_sfx(SFX_CONFIRM)
+	GameState.game_mode = "TUTORIAL"
+	GameState.selected_track_id = "douala_port"
+	GameState.selected_time_of_day = "DAY"
+	_launch_race_with_loader()
 
 
 func _on_play_pressed() -> void:

@@ -17,6 +17,7 @@ signal player_left_race(peer_id: int, player_name: String)
 signal race_launch_requested()
 signal remote_state_received(peer_id: int, state: Dictionary)
 signal remote_weapon_received(peer_id: int, weapon_type: String, origin: Vector3, is_rear: bool)
+signal remote_sticker_received(peer_id: int, player_name: String, sticker_text: String)
 
 var is_lan_active: bool = false
 var is_host: bool = false
@@ -233,6 +234,12 @@ func send_local_weapon_event(weapon_type: String, origin: Vector3, is_rear: bool
 	_rpc_weapon_event.rpc(weapon_type, origin, is_rear)
 
 
+func send_local_sticker(sticker_text: String) -> void:
+	if not is_lan_active or not in_race or multiplayer.multiplayer_peer == null:
+		return
+	_rpc_sticker.rpc(GameState.player_name, sticker_text)
+
+
 func _make_local_player_dict(slot_idx: int) -> Dictionary:
 	var col := GameState.get_car_color(GameState.equipped_car_id)
 	return {
@@ -388,3 +395,11 @@ func _rpc_weapon_event(weapon_type: String, origin: Vector3, is_rear: bool) -> v
 	if sender == get_my_peer_id():
 		return
 	emit_signal("remote_weapon_received", sender, weapon_type, origin, is_rear)
+
+
+@rpc("any_peer", "reliable")
+func _rpc_sticker(p_name: String, sticker_text: String) -> void:
+	var sender := multiplayer.get_remote_sender_id()
+	if sender == get_my_peer_id():
+		return
+	emit_signal("remote_sticker_received", sender, p_name, sticker_text)

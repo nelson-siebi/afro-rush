@@ -33,6 +33,8 @@ var graphics_quality: String = "MEDIUM" # "LOW", "MEDIUM", "HIGH"
 var fullscreen: bool = false
 var speed_fx_enabled: bool = true
 var intro_shown: bool = false
+var tutorial_completed: bool = false
+var stickers_muted: bool = false
 var key_bindings: Dictionary = {}
 var joy_bindings: Dictionary = {}
 var races_completed: int = 0
@@ -371,6 +373,8 @@ func save_profile() -> void:
 		"graphics_quality": graphics_quality,
 		"fullscreen": fullscreen,
 		"speed_fx_enabled": speed_fx_enabled,
+		"tutorial_completed": tutorial_completed,
+		"stickers_muted": stickers_muted,
 		"key_bindings": key_bindings,
 		"joy_bindings": joy_bindings,
 		"races_completed": races_completed,
@@ -457,6 +461,8 @@ func load_profile() -> void:
 	graphics_quality = str(d.get("graphics_quality", graphics_quality))
 	fullscreen = bool(d.get("fullscreen", fullscreen))
 	speed_fx_enabled = bool(d.get("speed_fx_enabled", speed_fx_enabled))
+	tutorial_completed = bool(d.get("tutorial_completed", tutorial_completed))
+	stickers_muted = bool(d.get("stickers_muted", stickers_muted))
 	custom_ai_count = int(d.get("custom_ai_count", custom_ai_count))
 	custom_ai_difficulty = str(d.get("custom_ai_difficulty", custom_ai_difficulty))
 	custom_powerups_enabled = bool(d.get("custom_powerups_enabled", custom_powerups_enabled))
