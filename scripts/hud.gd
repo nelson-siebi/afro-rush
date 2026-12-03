@@ -641,7 +641,7 @@ func _build_pause_and_results_overlays() -> void:
 	b_rematch.pressed.connect(emit_signal.bind("restart_requested"))
 	rb_row.add_child(b_rematch)
 
-	var b_garage := _make_overlay_btn("🔧  GARAGE / MENU", Color(0.14, 0.84, 0.48))
+	var b_garage := _make_overlay_btn("GARAGE / MENU", Color(0.14, 0.84, 0.48))
 	b_garage.custom_minimum_size = Vector2(210, 50)
 	b_garage.pressed.connect(emit_signal.bind("menu_requested"))
 	rb_row.add_child(b_garage)
@@ -653,9 +653,10 @@ func set_pause_visible(vis: bool) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if pause_overlay and pause_overlay.visible and event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
-		emit_signal("resume_requested")
-		get_viewport().set_input_as_handled()
+	if pause_overlay and pause_overlay.visible:
+		if (event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE) or (event is InputEventJoypadButton and event.pressed and (event as InputEventJoypadButton).button_index == JOY_BUTTON_START):
+			emit_signal("resume_requested")
+			get_viewport().set_input_as_handled()
 
 
 func show_results(rank: int, total: int, time_sec: float, rewards: Dictionary, career_res: Dictionary = {}) -> void:
@@ -676,6 +677,8 @@ func show_results(rank: int, total: int, time_sec: float, rewards: Dictionary, c
 		int(rewards.get("fans_earned", 0)),
 	]
 	var extra_lines: Array[String] = []
+	if str(rewards.get("split_summary", "")) != "":
+		extra_lines.append(str(rewards["split_summary"]))
 	if not career_res.is_empty():
 		if bool(career_res.get("passed", false)):
 			var bonus_txt := " (+%d PIÈCES)" % int(career_res.get("bonus_coins", 0)) if bool(career_res.get("first_clear", false)) else ""

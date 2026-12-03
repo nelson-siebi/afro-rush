@@ -124,9 +124,17 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif hud and hud.is_sticker_wheel_open() and kc >= KEY_1 and kc <= KEY_8:
 			hud.trigger_sticker_by_index(kc - KEY_1)
 			get_viewport().set_input_as_handled()
-	elif event is InputEventJoypadButton and event.pressed and (event as InputEventJoypadButton).button_index == JOY_BUTTON_DPAD_UP:
-		if not get_tree().paused and not race_is_finished and hud:
-			hud.toggle_sticker_wheel()
+	elif event is InputEventJoypadButton and event.pressed:
+		var jb := (event as InputEventJoypadButton).button_index
+		if jb == JOY_BUTTON_DPAD_UP:
+			if not get_tree().paused and not race_is_finished and hud:
+				hud.toggle_sticker_wheel()
+		elif jb == JOY_BUTTON_START:
+			if not race_is_finished and hud:
+				var next_paused := not get_tree().paused
+				get_tree().paused = next_paused
+				hud.set_pause_visible(next_paused)
+				get_viewport().set_input_as_handled()
 
 
 func _physics_process(delta: float) -> void:
@@ -917,6 +925,18 @@ func _on_player_race_finished() -> void:
 		race_elapsed_sec
 	)
 	var career_res: Dictionary = {}
+	if human_players.size() >= 2:
+		var best_p := 1
+		var best_rk := 99
+		var parts: Array[String] = []
+		for idx in range(human_players.size()):
+			var rk := human_players[idx].race_position
+			var suf := "er" if rk == 1 else "e"
+			parts.append("J%d : %d%s" % [idx + 1, rk, suf])
+			if rk < best_rk:
+				best_rk = rk
+				best_p = idx + 1
+		rewards["split_summary"] = "VAINQUEUR : JOUEUR %d   •   %s" % [best_p, "  |  ".join(parts)]
 	if GameState.game_mode == "TIME_TRIAL":
 		if bool(rewards.get("is_new_record", false)) or ghost_playback.is_empty():
 			GameState.save_ghost(GameState.selected_track_id, ghost_recording)

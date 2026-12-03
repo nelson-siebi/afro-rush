@@ -213,6 +213,8 @@ var status_toast_lbl: Label
 var car_strip_btns: Dictionary = {}
 
 # Profile Page refs
+var prof_name_edit: LineEdit
+var prof_name_status_lbl: Label
 var prof_stats_lbl: Label
 var prof_records_lbl: Label
 var prof_xp_bar: ProgressBar
@@ -1233,6 +1235,33 @@ func _build_page_profile() -> Control:
 	lv.add_child(lt)
 	lv.add_child(LuzorTheme.make_hairline())
 
+	var name_row := HBoxContainer.new()
+	name_row.add_theme_constant_override("separation", 10)
+	lv.add_child(name_row)
+
+	prof_name_edit = LineEdit.new()
+	prof_name_edit.text = GameState.player_name
+	prof_name_edit.placeholder_text = "Votre pseudo de pilote..."
+	prof_name_edit.max_length = 20
+	prof_name_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	prof_name_edit.custom_minimum_size = Vector2(0, 38)
+	prof_name_edit.add_theme_font_size_override("font_size", 13)
+	prof_name_edit.add_theme_color_override("font_color", Color.WHITE)
+	var le_st := LuzorTheme.make_glass_panel(false, 0.35, 8, 10)
+	prof_name_edit.add_theme_stylebox_override("normal", le_st)
+	prof_name_edit.add_theme_stylebox_override("focus", LuzorTheme.make_glass_panel(true, 0.50, 8, 10))
+	prof_name_edit.text_submitted.connect(func(_t): _on_save_player_name())
+	name_row.add_child(prof_name_edit)
+
+	var save_name_b := LuzorTheme.make_primary_cta("ENREGISTRER", Vector2(130, 38), 11)
+	save_name_b.pressed.connect(_on_save_player_name)
+	name_row.add_child(save_name_b)
+
+	prof_name_status_lbl = Label.new()
+	prof_name_status_lbl.add_theme_font_size_override("font_size", 11)
+	prof_name_status_lbl.add_theme_color_override("font_color", LuzorTheme.COL_ACCENT)
+	lv.add_child(prof_name_status_lbl)
+
 	prof_xp_bar = LuzorTheme.make_progress_bar(1000.0)
 	lv.add_child(prof_xp_bar)
 
@@ -2019,6 +2048,21 @@ func _refresh_remap_ui() -> void:
 			else:
 				b.text = OS.get_keycode_string(GameState.get_key_binding(full_key))
 			LuzorTheme.set_glass_button_active(b, waiting_remap_action == full_key)
+
+
+func _on_save_player_name() -> void:
+	if prof_name_edit == null:
+		return
+	var cleaned := prof_name_edit.text.strip_edges()
+	if cleaned == "":
+		return
+	_play_ui_sfx(SFX_CONFIRM)
+	GameState.player_name = cleaned
+	GameState.save_profile()
+	_refresh_header()
+	_refresh_profile_page()
+	if prof_name_status_lbl:
+		prof_name_status_lbl.text = "PSEUDO ENREGISTRÉ : %s (visible en LAN et sur votre profil)" % cleaned.to_upper()
 
 
 func _on_toggle_fullscreen() -> void:
