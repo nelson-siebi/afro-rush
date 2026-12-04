@@ -43,13 +43,17 @@ func _ready() -> void:
 
 	match theme:
 		"HARBOR":
+			_build_coastal_ocean_seafront()
 			_build_container_stacks_multimesh()
 			_build_gantry_cranes()
 			_build_city_buildings_and_corner_signs()
 			_build_douala_roadside_markets()
+			_build_track_tunnel(0.56, 0.67, Color(0.14, 0.90, 0.30))
 		"NEON_CITY":
 			_build_city_buildings_and_corner_signs()
 			_build_neon_expressway_arches()
+			_build_highway_overpass_viaduct()
+			_build_track_tunnel(0.24, 0.35, Color(0.10, 0.88, 1.0))
 		"SAVANNA":
 			_build_savanna_mesas()
 
@@ -686,6 +690,157 @@ func _create_rtg_gantry(steel_mat: Material) -> Node3D:
 	top.material_override = steel_mat
 	root.add_child(top)
 	return root
+
+
+func _build_coastal_ocean_seafront() -> void:
+	# Shimmering animated ocean waterfront along the Douala Port seafront straightaway!
+	var sea := MeshInstance3D.new()
+	sea.name = "CoastalOceanSeafront"
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(360.0, 520.0)
+	sea.mesh = pm
+	sea.position = Vector3(-196.0, -0.45, -120.0)
+	var sh := Shader.new()
+	sh.code = """
+shader_type spatial;
+void fragment() {
+	vec2 uv = UV * 26.0;
+	float w = sin(uv.x * 2.4 + TIME * 1.6) * cos(uv.y * 2.1 - TIME * 1.2) * 0.5 + 0.5;
+	vec3 deep = vec3(0.03, 0.16, 0.28);
+	vec3 shallow = vec3(0.08, 0.34, 0.48);
+	vec3 foam = vec3(0.75, 0.88, 0.94);
+	vec3 col = mix(deep, shallow, w);
+	col = mix(col, foam, smoothstep(0.86, 0.98, w) * 0.35);
+	ALBEDO = col;
+	ROUGHNESS = 0.16;
+	METALLIC = 0.25;
+}
+"""
+	var smat := ShaderMaterial.new()
+	smat.shader = sh
+	sea.material_override = smat
+	add_child(sea)
+
+	# Concrete waterfront seawall parapet separating the coastal road from the ocean!
+	var wall_mat := StandardMaterial3D.new()
+	wall_mat.albedo_color = Color(0.56, 0.58, 0.60)
+	wall_mat.roughness = 0.82
+	var seawall := MeshInstance3D.new()
+	var sbox := BoxMesh.new()
+	sbox.size = Vector3(2.4, 1.35, 360.0)
+	seawall.mesh = sbox
+	seawall.position = Vector3(-15.5, 0.55, -110.0)
+	seawall.material_override = wall_mat
+	add_child(seawall)
+
+
+func _build_track_tunnel(start_frac: float, end_frac: float, accent_col: Color) -> void:
+	# Authentic drivable 3D underground tunnel section with concrete ribs & luminous LED ceiling strips!
+	var total_len := path.curve.get_baked_length()
+	var d0 := start_frac * total_len
+	var d1 := end_frac * total_len
+	var step := 7.5
+	var hw := track_width * 0.5 + 1.35
+	var tunnel_h := 7.6
+
+	var wall_mat := StandardMaterial3D.new()
+	wall_mat.albedo_color = Color(0.14, 0.16, 0.19)
+	wall_mat.roughness = 0.85
+
+	var rib_mat := StandardMaterial3D.new()
+	rib_mat.albedo_color = Color(0.24, 0.27, 0.31)
+	rib_mat.roughness = 0.65
+	rib_mat.metallic = 0.25
+
+	var led_mat := StandardMaterial3D.new()
+	led_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	led_mat.albedo_color = accent_col
+
+	var seg_i := 0
+	var d := d0
+	while d <= d1:
+		var xf := path.curve.sample_baked_with_rotation(d)
+		var seg := Node3D.new()
+		seg.transform = xf
+
+		# Side concrete tunnel walls + solid ceiling slab
+		for sx: float in [-hw, hw]:
+			var w := MeshInstance3D.new()
+			var wb := BoxMesh.new()
+			wb.size = Vector3(1.1, tunnel_h, step + 0.8)
+			w.mesh = wb
+			w.position = Vector3(sx, tunnel_h * 0.5, 0.0)
+			w.material_override = wall_mat
+			seg.add_child(w)
+
+		var roof := MeshInstance3D.new()
+		var rb := BoxMesh.new()
+		rb.size = Vector3(hw * 2.0 + 1.2, 1.15, step + 0.8)
+		roof.mesh = rb
+		roof.position = Vector3(0.0, tunnel_h + 0.35, 0.0)
+		roof.material_override = wall_mat
+		seg.add_child(roof)
+
+		# Alternating structural concrete rib & overhead LED strip
+		if seg_i % 2 == 0:
+			var led := MeshInstance3D.new()
+			var lb := BoxMesh.new()
+			lb.size = Vector3(track_width * 0.55, 0.22, 0.55)
+			led.mesh = lb
+			led.position = Vector3(0.0, tunnel_h - 0.32, 0.0)
+			led.material_override = led_mat
+			seg.add_child(led)
+		else:
+			var rib := MeshInstance3D.new()
+			var rib_b := BoxMesh.new()
+			rib_b.size = Vector3(hw * 2.0, 0.55, 0.75)
+			rib.mesh = rib_b
+			rib.position = Vector3(0.0, tunnel_h - 0.15, 0.0)
+			rib.material_override = rib_mat
+			seg.add_child(rib)
+
+		add_child(seg)
+		d += step
+		seg_i += 1
+
+
+func _build_highway_overpass_viaduct() -> void:
+	# Elevated expressway overpass & twin concrete highway viaducts crossing above Tokyo Néon!
+	var total_len := path.curve.get_baked_length()
+	var conc := StandardMaterial3D.new()
+	conc.albedo_color = Color(0.28, 0.30, 0.34)
+	conc.roughness = 0.78
+	var rail := StandardMaterial3D.new()
+	rail.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	rail.albedo_color = Color(0.95, 0.62, 0.14)
+
+	for frac: float in [0.14, 0.62, 0.82]:
+		var xf := path.curve.sample_baked_with_rotation(frac * total_len)
+		var ov := Node3D.new()
+		ov.transform = xf
+		var deck := MeshInstance3D.new()
+		var db := BoxMesh.new()
+		db.size = Vector3(72.0, 1.8, 12.0)
+		deck.mesh = db
+		deck.position = Vector3(0.0, 10.6, 0.0)
+		deck.material_override = conc
+		ov.add_child(deck)
+		for sx: float in [-20.0, 20.0]:
+			var pier := MeshInstance3D.new()
+			var pb := BoxMesh.new()
+			pb.size = Vector3(2.4, 10.5, 4.2)
+			pier.mesh = pb
+			pier.position = Vector3(sx, 5.2, 0.0)
+			pier.material_override = conc
+			ov.add_child(pier)
+		var strip := MeshInstance3D.new()
+		var sb := BoxMesh.new()
+		sb.size = Vector3(72.0, 0.25, 0.35)
+		strip.mesh = sb
+		strip.position = Vector3(0.0, 9.8, 6.05)
+		strip.material_override = rail
+		ov.add_child(strip)
+		add_child(ov)
 
 
 func _build_neon_expressway_arches() -> void:

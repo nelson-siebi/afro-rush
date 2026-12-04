@@ -69,7 +69,7 @@ class Room:
                 "name": str(host_info.get("name", "Hôte"))[:20],
                 "car_id": str(host_info.get("car_id", "kora_swift")),
                 "color": host_info.get("color", [0.86, 0.14, 0.16]),
-                "ready": True,
+                "ready": False,
                 "slot": 0,
             }
         }
@@ -235,7 +235,7 @@ async def handle_ws_message(conn: ClientConn, msg: dict) -> None:
             "name": str(p_raw.get("name", f"Pilote {pid}"))[:20],
             "car_id": str(p_raw.get("car_id", "kora_swift")),
             "color": p_raw.get("color", [0.12, 0.44, 0.92]),
-            "ready": True,
+            "ready": False,
             "slot": room.free_slot(),
         }
         room.conns[pid] = conn
@@ -257,11 +257,23 @@ async def handle_ws_message(conn: ClientConn, msg: dict) -> None:
         if conn.peer_id in room.players:
             room.players[conn.peer_id]["car_id"] = str(msg.get("car_id", "kora_swift"))
             room.players[conn.peer_id]["color"] = msg.get("color", [0.86, 0.14, 0.16])
+            if "ready" in msg:
+                room.players[conn.peer_id]["ready"] = bool(msg["ready"])
+            await broadcast_room(room, room.lobby_payload())
+        return
+
+    if mtype == "SET_READY":
+        if conn.peer_id in room.players:
+            room.players[conn.peer_id]["ready"] = bool(msg.get("ready", True))
             await broadcast_room(room, room.lobby_payload())
         return
 
     if mtype == "HOST_STEP" and conn.peer_id == room.host_peer_id:
-        room.config["step"] = str(msg.get("step", "LOBBY"))
+        step = str(msg.get("step", "LOBBY"))
+        room.config["step"] = step
+        if step == "VEHICLES":
+            for p in room.players.values():
+                p["ready"] = False
         await broadcast_room(room, room.lobby_payload())
         return
 

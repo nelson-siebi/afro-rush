@@ -317,6 +317,20 @@ func apply_collision_response(push_offset: Vector3, delta_vel: Vector3, yaw_vel_
 
 
 func _read_simultaneous_inputs() -> Dictionary:
+	# Never read keyboard or gamepad if this window is in the background (prevents 2 local windows sharing 1 pad!)
+	if not split_screen_mode and get_window() != null and not get_window().has_focus():
+		return {
+			"gas": 0.0,
+			"brake": 0.0,
+			"steer": 0.0,
+			"drift": false,
+			"fire_just": false,
+			"rear_fire_just": false,
+			"boost_just": false,
+			"cycle_just": false,
+			"discard_just": false,
+			"slot_select": -1,
+		}
 	# Flexible per-player input routing: supports 1-4 players with ANY mix of Keyboards & Gamepads!
 	var dev := input_device
 	if dev == "AUTO" and split_screen_mode:
@@ -973,6 +987,26 @@ func _find_locked_rival() -> Node3D:
 	return best_rival
 
 
+func _find_rear_rival() -> Node3D:
+	if track_curve == null:
+		return null
+	var total_len := track_curve.get_baked_length()
+	var my_off := track_curve.get_closest_offset(global_position)
+	var best_rival: Node3D = null
+	var best_dist := 85.0
+	for r_car in rival_refs:
+		if not is_instance_valid(r_car):
+			continue
+		if "wrecked_timer" in r_car and float(r_car.get("wrecked_timer")) > 0.0:
+			continue
+		var r_off := track_curve.get_closest_offset((r_car as Node3D).global_position)
+		var behind := fmod(my_off - r_off + total_len, total_len)
+		if behind > 3.0 and behind < best_dist:
+			best_dist = behind
+			best_rival = r_car as Node3D
+	return best_rival
+
+
 func collect_powerup(p_type: String) -> bool:
 	for i in range(3):
 		if powerup_slots[i] == "":
@@ -995,9 +1029,17 @@ func _activate_powerup(is_rear: bool = false) -> void:
 
 	match p_type:
 		"NITRO":
-			nitro_timer = NITRO_MAX_DURATION
-			cam_jolt += Vector3(0, 0.06, 0.26)
-			_play_weapon_sfx(SFX_NITRO, -4.0)
+			if is_rear:
+				# Authentic Blur Air-Brake (Rear Nitro): instant deceleration for sharp hairpin dives!
+				forward_speed *= 0.42
+				lateral_speed *= 0.35
+				cam_jolt += Vector3(0, -0.06, -0.22)
+				cam_trauma = minf(1.0, cam_trauma + 0.16)
+				_play_weapon_sfx(SFX_SHOCKWAVE, -6.0, 0.08)
+			else:
+				nitro_timer = NITRO_MAX_DURATION
+				cam_jolt += Vector3(0, 0.06, 0.26)
+				_play_weapon_sfx(SFX_NITRO, -4.0)
 		"SHIELD":
 			shield_timer = SHIELD_MAX_DURATION
 			_play_weapon_sfx(SFX_PICKUP, -5.0)
@@ -1008,10 +1050,15 @@ func _activate_powerup(is_rear: bool = false) -> void:
 			_play_weapon_sfx(SFX_SHOCKWAVE, -5.5)
 		"LIGHTNING":
 			cam_jolt += Vector3(0, 0.04, -0.10 if is_rear else 0.10)
-			emit_signal("lightning_triggered", self, null if is_rear else locked_rival, is_rear)
+			var tgt := _find_rear_rival() if is_rear else locked_rival
+			emit_signal("lightning_triggered", self, tgt, is_rear)
 			_play_weapon_sfx(SFX_ZAP, -5.5)
 		"MINE":
-			emit_signal("mine_dropped", global_position - forward_dir * 3.8)
+			var drop_pos := (global_position - forward_dir * 4.0) if is_rear else (global_position + forward_dir * 22.0)
+			if not is_rear and track_curve:
+				var ahead_off := fmod(track_curve.get_closest_offset(global_position) + 22.0, track_curve.get_baked_length())
+				drop_pos = track_curve.sample_baked(ahead_off)
+			emit_signal("mine_dropped", drop_pos)
 			_play_weapon_sfx(SFX_PICKUP, -6.5)
 
 	for i in range(3):

@@ -229,6 +229,9 @@ var lan_wait_lbl: Label
 var lan_dev_btn: Button
 var lan_keys_btn: Button
 var lan_title_lbl: Label
+var lan_ready_btn: Button
+var lan_stat_bars: Dictionary = {}
+var lan_track_preview_rect: TextureRect
 
 # Online v1 Browser refs
 var online_url_edit: LineEdit
@@ -3193,40 +3196,40 @@ func _build_page_lan() -> Control:
 	lan_next_veh_btn.pressed.connect(_on_lan_go_vehicles)
 	l_bar.add_child(lan_next_veh_btn)
 
-	# --- VIEW 3: REAL VEHICLE SELECTION + AI/TRACK RULES (After Everyone Connected!) ---
+	# --- VIEW 3: REAL 3D VEHICLE SELECTION + PAINT + READY + RULES (After Everyone Connected!) ---
 	lan_vehicles_view = VBoxContainer.new()
 	lan_vehicles_view.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	(lan_vehicles_view as VBoxContainer).add_theme_constant_override("separation", 16)
+	(lan_vehicles_view as VBoxContainer).add_theme_constant_override("separation", 12)
 	lan_vehicles_view.visible = false
 	main_v.add_child(lan_vehicles_view)
 
 	var vcols := HBoxContainer.new()
 	vcols.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	vcols.add_theme_constant_override("separation", 22)
+	vcols.add_theme_constant_override("separation", 24)
 	lan_vehicles_view.add_child(vcols)
 
-	# Left: Pick MY real vehicle + see everyone's chosen vehicle!
+	# Left: Pick MY real 3D vehicle, stats, paint color & Save/Ready! (3D car rotates in center!)
 	var v_left := PanelContainer.new()
-	v_left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	v_left.add_theme_stylebox_override("panel", LuzorTheme.make_glass_panel(false, 0.50, 14, 24))
+	v_left.custom_minimum_size = Vector2(360, 0)
+	v_left.add_theme_stylebox_override("panel", LuzorTheme.make_glass_panel(false, 0.56, 14, 20))
 	vcols.add_child(v_left)
 
 	var vlv := VBoxContainer.new()
-	vlv.add_theme_constant_override("separation", 12)
+	vlv.add_theme_constant_override("separation", 9)
 	v_left.add_child(vlv)
 
 	var vh := Label.new()
-	vh.text = "CHOISISSEZ VOTRE VÉHICULE"
+	vh.text = "MON VÉHICULE & COULEUR"
 	vh.add_theme_font_size_override("font_size", 13)
 	vh.add_theme_color_override("font_color", Color.WHITE)
 	vlv.add_child(vh)
 	vlv.add_child(LuzorTheme.make_hairline())
 
 	var car_pick_h := HBoxContainer.new()
-	car_pick_h.add_theme_constant_override("separation", 10)
+	car_pick_h.add_theme_constant_override("separation", 8)
 	vlv.add_child(car_pick_h)
 
-	var prev_c := LuzorTheme.make_glass_button("←", Vector2(56, 44), 16)
+	var prev_c := LuzorTheme.make_glass_button("←", Vector2(46, 38), 15)
 	prev_c.pressed.connect(_on_lan_cycle_my_car.bind(-1))
 	car_pick_h.add_child(prev_c)
 
@@ -3234,61 +3237,116 @@ func _build_page_lan() -> Control:
 	lan_my_car_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	lan_my_car_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	lan_my_car_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	lan_my_car_lbl.add_theme_font_size_override("font_size", 16)
+	lan_my_car_lbl.add_theme_font_size_override("font_size", 14)
 	lan_my_car_lbl.add_theme_color_override("font_color", Color.WHITE)
 	car_pick_h.add_child(lan_my_car_lbl)
 
-	var next_c := LuzorTheme.make_glass_button("→", Vector2(56, 44), 16)
+	var next_c := LuzorTheme.make_glass_button("→", Vector2(46, 38), 15)
 	next_c.pressed.connect(_on_lan_cycle_my_car.bind(1))
 	car_pick_h.add_child(next_c)
 
-	vlv.add_child(LuzorTheme.make_hairline())
+	for lsd in [["speed", "VITESSE"], ["accel", "ACCÉL."], ["handling", "MANIAB."], ["nitro", "NITRO"]]:
+		var srow := HBoxContainer.new()
+		vlv.add_child(srow)
+		var slbl := Label.new()
+		slbl.text = lsd[1]
+		slbl.custom_minimum_size = Vector2(78, 0)
+		slbl.add_theme_font_size_override("font_size", 10)
+		slbl.add_theme_color_override("font_color", LuzorTheme.COL_MUTED)
+		srow.add_child(slbl)
+		var sbar := LuzorTheme.make_progress_bar(10.0)
+		sbar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		srow.add_child(sbar)
+		lan_stat_bars[lsd[0]] = sbar
 
-	var vp_hdr := Label.new()
-	vp_hdr.text = "GRILLE DES PILOTES"
-	vp_hdr.add_theme_font_size_override("font_size", 11)
-	vp_hdr.add_theme_color_override("font_color", LuzorTheme.COL_MUTED)
-	vlv.add_child(vp_hdr)
+	var p_row := HBoxContainer.new()
+	p_row.add_theme_constant_override("separation", 6)
+	vlv.add_child(p_row)
+	for sw in PAINT_SWATCHES:
+		var sb := Button.new()
+		sb.custom_minimum_size = Vector2(38, 26)
+		sb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		sb.tooltip_text = sw["name"]
+		var sst := StyleBoxFlat.new()
+		sst.bg_color = sw["color"]
+		sst.border_color = Color(1.0, 1.0, 1.0, 0.25)
+		sst.set_border_width_all(1)
+		sst.set_corner_radius_all(6)
+		var sst_f := sst.duplicate() as StyleBoxFlat
+		sst_f.border_color = Color.WHITE
+		sst_f.set_border_width_all(3)
+		sb.add_theme_stylebox_override("normal", sst)
+		sb.add_theme_stylebox_override("hover", sst_f)
+		sb.add_theme_stylebox_override("focus", sst_f)
+		sb.pressed.connect(_on_lan_paint_selected.bind(sw["color"]))
+		p_row.add_child(sb)
 
-	lan_veh_players_list = VBoxContainer.new()
-	lan_veh_players_list.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	lan_veh_players_list.add_theme_constant_override("separation", 6)
-	vlv.add_child(lan_veh_players_list)
+	var sp_l2 := Control.new(); sp_l2.size_flags_vertical = Control.SIZE_EXPAND_FILL; vlv.add_child(sp_l2)
 
-	# Right: Track, AI Rivals, Laps, Powerups (Host controls, Clients see live!)
+	lan_ready_btn = LuzorTheme.make_primary_cta("ENREGISTRER & PRÊT", Vector2(0, 42), 12)
+	lan_ready_btn.pressed.connect(_on_lan_toggle_ready)
+	vlv.add_child(lan_ready_btn)
+
+	# Center transparent spacer so 3D Car Turntable shines clearly between the 2 cards!
+	var center_car_gap := Control.new()
+	center_car_gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	center_car_gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vcols.add_child(center_car_gap)
+
+	# Right: Connected Pilots Ready Status + Track, AI Rivals, Laps, Powerups (Host controls, Clients see live!)
 	var c_card := PanelContainer.new()
 	c_card.custom_minimum_size = Vector2(360, 0)
-	c_card.add_theme_stylebox_override("panel", LuzorTheme.make_glass_panel(false, 0.50, 14, 24))
+	c_card.add_theme_stylebox_override("panel", LuzorTheme.make_glass_panel(false, 0.56, 14, 14))
 	vcols.add_child(c_card)
 
 	var cv := VBoxContainer.new()
-	cv.add_theme_constant_override("separation", 10)
+	cv.add_theme_constant_override("separation", 5)
 	c_card.add_child(cv)
 
-	var ch := Label.new()
-	ch.text = "CIRCUIT & RÈGLES IA"
-	ch.add_theme_font_size_override("font_size", 12)
-	ch.add_theme_color_override("font_color", LuzorTheme.COL_MUTED)
-	cv.add_child(ch)
+	var vp_hdr := Label.new()
+	vp_hdr.text = "GRILLE DES PILOTES & RÈGLES"
+	vp_hdr.add_theme_font_size_override("font_size", 12)
+	vp_hdr.add_theme_color_override("font_color", Color.WHITE)
+	cv.add_child(vp_hdr)
 	cv.add_child(LuzorTheme.make_hairline())
 
-	lan_cfg_track_btn = LuzorTheme.make_glass_button("", Vector2(0, 40), 11)
+	lan_veh_players_list = VBoxContainer.new()
+	lan_veh_players_list.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	lan_veh_players_list.add_theme_constant_override("separation", 5)
+	cv.add_child(lan_veh_players_list)
+
+	cv.add_child(LuzorTheme.make_hairline())
+
+	var lan_prev_frame := PanelContainer.new()
+	lan_prev_frame.custom_minimum_size = Vector2(0, 60)
+	lan_prev_frame.clip_contents = true
+	lan_prev_frame.add_theme_stylebox_override("panel", LuzorTheme.make_glass_panel(false, 0.30, 8, 0))
+	cv.add_child(lan_prev_frame)
+
+	lan_track_preview_rect = TextureRect.new()
+	lan_track_preview_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	lan_track_preview_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	lan_track_preview_rect.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lan_track_preview_rect.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	lan_prev_frame.add_child(lan_track_preview_rect)
+
+	lan_cfg_track_btn = LuzorTheme.make_glass_button("", Vector2(0, 28), 10)
 	lan_cfg_track_btn.pressed.connect(_on_lan_cycle_track)
 	cv.add_child(lan_cfg_track_btn)
 
-	lan_cfg_tod_btn = LuzorTheme.make_glass_button("", Vector2(0, 40), 11)
+	lan_cfg_tod_btn = LuzorTheme.make_glass_button("", Vector2(0, 28), 10)
 	lan_cfg_tod_btn.pressed.connect(_on_lan_toggle_tod)
 	cv.add_child(lan_cfg_tod_btn)
 
-	lan_cfg_ai_btn = LuzorTheme.make_glass_button("", Vector2(0, 40), 11)
+	lan_cfg_ai_btn = LuzorTheme.make_glass_button("", Vector2(0, 28), 10)
 	lan_cfg_ai_btn.pressed.connect(_on_lan_cycle_ai)
 	cv.add_child(lan_cfg_ai_btn)
 
-	lan_cfg_laps_btn = LuzorTheme.make_glass_button("", Vector2(0, 40), 11)
+	lan_cfg_laps_btn = LuzorTheme.make_glass_button("", Vector2(0, 28), 10)
 	lan_cfg_laps_btn.pressed.connect(_on_lan_cycle_laps)
 	cv.add_child(lan_cfg_laps_btn)
 
-	lan_cfg_pwr_btn = LuzorTheme.make_glass_button("", Vector2(0, 40), 11)
+	lan_cfg_pwr_btn = LuzorTheme.make_glass_button("", Vector2(0, 28), 10)
 	lan_cfg_pwr_btn.pressed.connect(_on_lan_toggle_pwr)
 	cv.add_child(lan_cfg_pwr_btn)
 
@@ -3499,6 +3557,8 @@ func _on_lan_lobby_updated(p_dict: Dictionary, cfg: Dictionary) -> void:
 		lan_browser_view.visible = false
 		lan_lobby_view.visible = (step_str != "VEHICLES")
 		lan_vehicles_view.visible = (step_str == "VEHICLES")
+	if current_page == Page.LAN and frosted_bg:
+		frosted_bg.visible = not (NetworkManager.is_multiplayer_active() and step_str == "VEHICLES")
 
 	if lan_lobby_title_lbl:
 		lan_lobby_title_lbl.text = "PILOTES CONNECTÉS AU SALON (%d / %d)" % [p_dict.size(), NetworkManager.MAX_PLAYERS]
@@ -3508,36 +3568,56 @@ func _on_lan_lobby_updated(p_dict: Dictionary, cfg: Dictionary) -> void:
 		for ch in lan_veh_players_list.get_children():
 			ch.queue_free()
 
+	var ready_cnt := 0
 	var ids: Array = p_dict.keys()
 	ids.sort()
 	for pid in ids:
 		var pinfo: Dictionary = p_dict[pid]
 		var cspec: Dictionary = CarDatabase.get_car(str(pinfo.get("car_id", "kora_swift")))
+		var is_r := bool(pinfo.get("ready", false))
+		if is_r:
+			ready_cnt += 1
 		for target_list in [lan_players_list, lan_veh_players_list]:
 			if target_list == null:
 				continue
 			var row := PanelContainer.new()
-			row.add_theme_stylebox_override("panel", LuzorTheme.make_glass_panel(int(pid) == 1, 0.38, 8, 10))
+			row.add_theme_stylebox_override("panel", LuzorTheme.make_glass_panel(int(pid) == 1, 0.38, 8, 8))
 			target_list.add_child(row)
 			var rh := HBoxContainer.new()
 			row.add_child(rh)
 			var nl := Label.new()
 			nl.text = str(pinfo.get("name", "Pilote")).to_upper()
 			nl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			nl.add_theme_font_size_override("font_size", 12)
+			nl.add_theme_font_size_override("font_size", 11)
 			nl.add_theme_color_override("font_color", Color.WHITE)
 			rh.add_child(nl)
 			var cl := Label.new()
-			cl.text = "%s  •  %s" % [str(cspec["name"]).to_upper(), "HÔTE" if int(pid) == 1 else "CONNECTÉ"]
-			cl.add_theme_font_size_override("font_size", 11)
-			cl.add_theme_color_override("font_color", LuzorTheme.COL_MUTED)
+			if target_list == lan_veh_players_list:
+				cl.text = "%s  •  %s" % [str(cspec["name"]).to_upper(), "PRÊT" if is_r else "EN CHOIX..."]
+				cl.add_theme_color_override("font_color", LuzorTheme.COL_ACCENT if is_r else LuzorTheme.COL_MUTED)
+			else:
+				cl.text = "%s  •  %s" % [str(cspec["name"]).to_upper(), "HÔTE" if int(pid) == 1 else "CONNECTÉ"]
+				cl.add_theme_color_override("font_color", LuzorTheme.COL_MUTED)
+			cl.add_theme_font_size_override("font_size", 10)
 			rh.add_child(cl)
 
-	var my_spec: Dictionary = CarDatabase.get_car(GameState.equipped_car_id)
+	var my_spec: Dictionary = GameState.get_effective_car_spec(GameState.equipped_car_id)
 	if lan_my_car_lbl:
-		lan_my_car_lbl.text = "%s  (CLASSE %s)" % [str(my_spec["name"]).to_upper(), str(my_spec["car_class"])]
+		lan_my_car_lbl.text = "%s (CL. %s)" % [str(my_spec["name"]).to_upper(), str(my_spec["car_class"])]
+	for sk in lan_stat_bars.keys():
+		(lan_stat_bars[sk] as ProgressBar).value = float(my_spec.get(sk, 5))
+
+	var my_pid := NetworkManager.get_my_peer_id()
+	var my_ready := bool(p_dict.get(my_pid, {}).get("ready", false))
+	if lan_ready_btn:
+		lan_ready_btn.text = "ENREGISTRÉ & PRÊT ✓" if my_ready else "ENREGISTRER & PRÊT"
+		LuzorTheme.set_glass_button_active(lan_ready_btn, my_ready)
 
 	var tspec: Dictionary = TrackDatabase.get_track(str(cfg.get("track_id", "douala_port")))
+	if lan_track_preview_rect:
+		var p_img := "res://assets/ui/previews/%s.png" % str(tspec["id"])
+		if ResourceLoader.exists(p_img):
+			lan_track_preview_rect.texture = load(p_img) as Texture2D
 	var is_h := NetworkManager.is_host
 	if lan_next_veh_btn:
 		lan_next_veh_btn.visible = is_h
@@ -3563,6 +3643,9 @@ func _on_lan_lobby_updated(p_dict: Dictionary, cfg: Dictionary) -> void:
 		lan_cfg_pwr_btn.disabled = not is_h
 	if lan_launch_btn:
 		lan_launch_btn.visible = is_h
+		var all_rdy := (p_dict.size() > 0 and ready_cnt == p_dict.size())
+		lan_launch_btn.disabled = not all_rdy
+		lan_launch_btn.text = "LANCER LA COURSE" if all_rdy else "EN ATTENTE PRÊTS (%d/%d)" % [ready_cnt, p_dict.size()]
 	if lan_wait_lbl:
 		lan_wait_lbl.visible = not is_h
 
@@ -3594,6 +3677,23 @@ func _on_lan_cycle_my_car(dir: int) -> void:
 	GameState.save_profile()
 	_spawn_showroom_car(nxt_id)
 	NetworkManager.update_my_car(nxt_id)
+	NetworkManager.set_my_ready(false)
+
+
+func _on_lan_paint_selected(col: Color) -> void:
+	_play_ui_sfx(SFX_CLICK)
+	GameState.set_car_color(GameState.equipped_car_id, col)
+	_spawn_showroom_car(GameState.equipped_car_id)
+	NetworkManager.update_my_car(GameState.equipped_car_id)
+	NetworkManager.set_my_ready(false)
+
+
+func _on_lan_toggle_ready() -> void:
+	_play_ui_sfx(SFX_CONFIRM)
+	var my_pid := NetworkManager.get_my_peer_id()
+	var cur_ready := bool(NetworkManager.players.get(my_pid, {}).get("ready", false))
+	NetworkManager.update_my_car(GameState.equipped_car_id)
+	NetworkManager.set_my_ready(not cur_ready)
 
 
 func _on_lan_cycle_ai() -> void:

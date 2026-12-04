@@ -627,7 +627,11 @@ func _spawn_racers() -> void:
 
 	var all_racers: Array = []
 	for hp in human_players:
-		hp.rival_refs = rivals.duplicate()
+		var r_list: Array = rivals.duplicate()
+		for rc in remote_cars.values():
+			if is_instance_valid(rc):
+				r_list.append(rc)
+		hp.rival_refs = r_list
 		all_racers.append(hp)
 	for ai in rivals:
 		all_racers.append(ai)
@@ -1223,6 +1227,8 @@ func _on_player_lap_changed(new_lap: int) -> void:
 
 
 func _on_lightning(caster: Node3D, locked_target: Node3D = null, is_rear: bool = false) -> void:
+	if caster == player and (GameState.game_mode == "LAN" or GameState.game_mode == "ONLINE") and NetworkManager.is_multiplayer_active():
+		NetworkManager.send_local_weapon_event("LIGHTNING", caster.global_position, is_rear)
 	# BLUR TRACK-FOLLOWING HOMING ENERGY ORB (Forward or Rear Tactical Parry!)
 	var curve := track.path.curve
 	var start_off := curve.get_closest_offset(caster.global_position)

@@ -151,6 +151,9 @@ func _process(delta: float) -> void:
 func start_lan_discovery() -> void:
 	stop_lan_discovery()
 	discovered_hosts.clear()
+	if OS.has_feature("web"):
+		emit_signal("lan_hosts_updated", [])
+		return
 	_udp_listener = PacketPeerUDP.new()
 	var err := _udp_listener.bind(DISCOVERY_PORT)
 	if err != OK:
@@ -178,6 +181,9 @@ func get_discovered_hosts_list() -> Array[Dictionary]:
 
 
 func host_lan_game() -> bool:
+	if OS.has_feature("web"):
+		emit_signal("connection_error", "Le mode LAN UDP n'est pas disponible sur navigateur Web. Utilisez le mode EN LIGNE (ONLINE).")
+		return false
 	leave_session(false)
 	stop_lan_discovery()
 
@@ -437,10 +443,29 @@ func host_set_lobby_step(step_name: String) -> void:
 	if not is_host or not is_multiplayer_active():
 		return
 	session_config["step"] = step_name
+	if step_name == "VEHICLES":
+		for pid in players.keys():
+			players[pid]["ready"] = false
 	if is_online_active:
 		_send_ws_json({"type": "HOST_STEP", "step": step_name})
 	else:
 		_sync_lobby_to_all()
+
+
+func set_my_ready(is_ready: bool) -> void:
+	if not is_multiplayer_active():
+		return
+	if is_online_active:
+		_send_ws_json({"type": "SET_READY", "ready": is_ready})
+		return
+	if multiplayer.multiplayer_peer == null:
+		return
+	if is_host:
+		if players.has(1):
+			players[1]["ready"] = is_ready
+			_sync_lobby_to_all()
+	else:
+		_rpc_set_player_ready.rpc_id(1, is_ready)
 
 
 func update_my_car(car_id: String) -> void:
@@ -669,6 +694,16 @@ func _rpc_update_player_car(car_id: String, col_arr: Array) -> void:
 	if players.has(sender):
 		players[sender]["car_id"] = car_id
 		players[sender]["color"] = col_arr
+		_sync_lobby_to_all()
+
+
+@rpc("any_peer", "reliable")
+func _rpc_set_player_ready(is_ready: bool) -> void:
+	if not is_host:
+		return
+	var sender := multiplayer.get_remote_sender_id()
+	if players.has(sender):
+		players[sender]["ready"] = is_ready
 		_sync_lobby_to_all()
 
 

@@ -22,7 +22,7 @@ var visuals: Node3D
 var wheel_pivots: Dictionary = {}
 var steer_pivots: Dictionary = {}
 var shield_mesh: MeshInstance3D
-var nitro_glow: MeshInstance3D
+var nitro_glow: Node3D
 var drift_particles: GPUParticles3D
 var name_label: Label3D
 var sticker_label: Label3D
