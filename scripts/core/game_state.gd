@@ -18,6 +18,8 @@ var selected_time_of_day: String = "DAY" # "DAY" or "NIGHT"
 var game_mode: String = "QUICK_RACE" # "QUICK_RACE", "CAREER", "TIME_TRIAL", "SPLIT_SCREEN"
 var local_player_count: int = 1 # 1, 2, 3, or 4 local players!
 var solo_lan_device: String = "AUTO" # "AUTO", "KB1", "JOY0".."JOY3"
+var online_server_url: String = "ws://127.0.0.1:8765"
+var pending_menu_page: String = ""
 var player_devices: Array[String] = ["KB1", "KB2", "JOY0", "JOY1"] # KB1, KB2, JOY0..JOY3
 var player_car_ids: Array[String] = ["kora_swift", "kora_thunder_v8", "neon_kaze_spectre", "vantor_gt_s"]
 var custom_ai_count: int = 5 # 0 (Sans IA), 2, 4, 5
@@ -385,6 +387,7 @@ func save_profile() -> void:
 		"custom_powerups_enabled": custom_powerups_enabled,
 		"custom_laps": custom_laps,
 		"local_player_count": local_player_count,
+		"online_server_url": online_server_url,
 		"player_devices": player_devices,
 		"player_car_ids": player_car_ids,
 		"best_times": best_times,
@@ -557,6 +560,7 @@ func load_profile() -> void:
 	custom_powerups_enabled = bool(d.get("custom_powerups_enabled", custom_powerups_enabled))
 	custom_laps = int(d.get("custom_laps", custom_laps))
 	local_player_count = clampi(int(d.get("local_player_count", local_player_count)), 1, 4)
+	online_server_url = str(d.get("online_server_url", online_server_url))
 	if d.get("player_devices") is Array and (d["player_devices"] as Array).size() >= 4:
 		player_devices.clear()
 		for dv in d["player_devices"]:

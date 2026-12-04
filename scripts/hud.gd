@@ -16,6 +16,7 @@ const STICKERS: Array[String] = [
 
 signal resume_requested()
 signal restart_requested()
+signal garage_requested()
 signal menu_requested()
 signal sticker_selected(sticker_text: String)
 
@@ -587,7 +588,11 @@ func _build_pause_and_results_overlays() -> void:
 	b_rst.pressed.connect(emit_signal.bind("restart_requested"))
 	pv.add_child(b_rst)
 
-	var b_men := _make_overlay_btn("←  GARAGE / MENU", Color(0.24, 0.72, 1.0))
+	var b_gar := _make_overlay_btn("GARAGE", Color(0.24, 0.72, 1.0))
+	b_gar.pressed.connect(emit_signal.bind("garage_requested"))
+	pv.add_child(b_gar)
+
+	var b_men := _make_overlay_btn("←  MENU D'OUVERTURE", Color(0.24, 0.72, 1.0))
 	b_men.pressed.connect(emit_signal.bind("menu_requested"))
 	pv.add_child(b_men)
 
@@ -653,10 +658,15 @@ func _build_pause_and_results_overlays() -> void:
 	rb_row.add_child(b_rematch)
 	results_first_btn = b_rematch
 
-	var b_garage := _make_overlay_btn("GARAGE / MENU", Color(0.14, 0.84, 0.48))
-	b_garage.custom_minimum_size = Vector2(210, 50)
-	b_garage.pressed.connect(emit_signal.bind("menu_requested"))
+	var b_garage := _make_overlay_btn("GARAGE", Color(0.14, 0.84, 0.48))
+	b_garage.custom_minimum_size = Vector2(180, 50)
+	b_garage.pressed.connect(emit_signal.bind("garage_requested"))
 	rb_row.add_child(b_garage)
+
+	var b_menu := _make_overlay_btn("MENU D'OUVERTURE", Color(0.24, 0.72, 1.0))
+	b_menu.custom_minimum_size = Vector2(210, 50)
+	b_menu.pressed.connect(emit_signal.bind("menu_requested"))
+	rb_row.add_child(b_menu)
 
 
 func set_pause_visible(vis: bool) -> void:

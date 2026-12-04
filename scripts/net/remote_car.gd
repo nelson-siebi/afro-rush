@@ -76,9 +76,13 @@ func show_sticker_bubble(txt: String) -> void:
 
 
 func apply_network_state(st: Dictionary) -> void:
-	target_pos = st.get("pos", target_pos)
+	var new_pos: Vector3 = st.get("pos", target_pos)
 	target_yaw = float(st.get("yaw", target_yaw))
 	forward_speed = float(st.get("speed", forward_speed))
+	# Dead-reckoning compensation for half-RTT network latency (capped at 0.15s)
+	var half_rtt_s := clampf(float(NetworkManager.online_ping_ms) * 0.0005, 0.0, 0.15) if NetworkManager.is_online_active else 0.015
+	var fwd := Vector3(-sin(target_yaw), 0.0, -cos(target_yaw))
+	target_pos = new_pos + fwd * (forward_speed * half_rtt_s)
 	target_steer = float(st.get("steer", 0.0))
 	health = float(st.get("hp", health))
 	current_lap = int(st.get("lap", current_lap))
@@ -101,8 +105,12 @@ func _physics_process(delta: float) -> void:
 			sticker_label.visible = false
 	if not has_received_state:
 		return
-	# Smooth anti-lag interpolation (snap if teleported > 18m)
-	if global_position.distance_to(target_pos) > 18.0:
+	# Advance target smoothly along heading between 20Hz packets (Dead Reckoning!)
+	if absf(forward_speed) > 0.4:
+		var pred_fwd := Vector3(-sin(target_yaw), 0.0, -cos(target_yaw))
+		target_pos += pred_fwd * (forward_speed * delta * 0.85)
+	# Smooth anti-lag interpolation (snap if teleported > 22m)
+	if global_position.distance_to(target_pos) > 22.0:
 		global_position = target_pos
 		yaw_angle = target_yaw
 	else:

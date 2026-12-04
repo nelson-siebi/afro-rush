@@ -228,6 +228,13 @@ var lan_launch_btn: Button
 var lan_wait_lbl: Label
 var lan_dev_btn: Button
 var lan_keys_btn: Button
+var lan_title_lbl: Label
+
+# Online v1 Browser refs
+var online_url_edit: LineEdit
+var online_code_edit: LineEdit
+var online_status_lbl: Label
+var online_rooms_list: VBoxContainer
 
 # Controls Remapping refs
 var settings_main_cols: Control
@@ -298,6 +305,9 @@ func _ready() -> void:
 	if not Input.joy_connection_changed.is_connected(_on_joy_connection_changed):
 		Input.joy_connection_changed.connect(_on_joy_connection_changed)
 	_switch_page(Page.HOME, false)
+	if GameState.pending_menu_page == "garage":
+		GameState.pending_menu_page = ""
+		_switch_page(Page.GARAGE, false)
 
 	if not GameState.intro_shown:
 		GameState.intro_shown = true
@@ -846,62 +856,128 @@ func _build_page_home() -> Control:
 
 
 # ==============================================================================
-# PAGE 1C : EN LIGNE (ONLINE — Prévu après validation complète Local & LAN)
+# PAGE 1C : EN LIGNE (ONLINE v1 — Serveur VPS 2 Go WebSocket + Codes & Salons)
 # ==============================================================================
 func _build_page_online() -> Control:
 	var root := _make_page_root()
 
-	var center := CenterContainer.new()
-	center.set_anchors_preset(Control.PRESET_FULL_RECT)
-	root.add_child(center)
+	var main_v := VBoxContainer.new()
+	main_v.set_anchors_preset(Control.PRESET_FULL_RECT)
+	main_v.offset_left = 56; main_v.offset_right = -56
+	main_v.offset_top = 14; main_v.offset_bottom = -18
+	main_v.add_theme_constant_override("separation", 14)
+	root.add_child(main_v)
 
-	var card := PanelContainer.new()
-	card.custom_minimum_size = Vector2(680, 0)
-	card.add_theme_stylebox_override("panel", LuzorTheme.make_glass_panel(false, 0.56, 16, 32))
-	center.add_child(card)
-
-	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 16)
-	card.add_child(v)
-
-	var kicker := Label.new()
-	kicker.text = "MULTIJOUEUR EN LIGNE  •  LUZOR NETWORK"
-	kicker.add_theme_font_size_override("font_size", 11)
-	kicker.add_theme_color_override("font_color", LuzorTheme.COL_ACCENT)
-	v.add_child(kicker)
-
+	var hdr := HBoxContainer.new()
+	main_v.add_child(hdr)
 	var tit := Label.new()
-	tit.text = "SERVEURS EN LIGNE — BIENTÔT DISPONIBLE"
-	tit.add_theme_font_size_override("font_size", 24)
+	tit.text = "MULTIJOUEUR EN LIGNE (ONLINE v1)"
+	tit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tit.add_theme_font_size_override("font_size", 22)
 	tit.add_theme_color_override("font_color", Color.WHITE)
-	v.add_child(tit)
+	hdr.add_child(tit)
 
-	v.add_child(LuzorTheme.make_hairline())
+	online_status_lbl = Label.new()
+	online_status_lbl.text = "Prêt à se connecter au serveur relais"
+	online_status_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	online_status_lbl.add_theme_font_size_override("font_size", 12)
+	online_status_lbl.add_theme_color_override("font_color", LuzorTheme.COL_MUTED)
+	hdr.add_child(online_status_lbl)
 
-	var desc := Label.new()
-	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	desc.add_theme_font_size_override("font_size", 14)
-	desc.add_theme_color_override("font_color", LuzorTheme.COL_TEXT)
-	desc.text = "Les modes locaux (Évolution, Course sur un PC 1–4 joueurs, Contre-la-Montre) et le Multijoueur LAN PC à PC sont 100 % fonctionnels dès maintenant.\n\nLes serveurs Internet mondiaux (matchmaking & classements en ligne) seront activés dans la prochaine phase."
-	v.add_child(desc)
+	# Row 1: VPS / Local Server URL + Connect
+	var srv_card := PanelContainer.new()
+	srv_card.add_theme_stylebox_override("panel", LuzorTheme.make_glass_panel(false, 0.46, 12, 14))
+	main_v.add_child(srv_card)
 
-	v.add_child(LuzorTheme.make_hairline())
+	var srv_h := HBoxContainer.new()
+	srv_h.add_theme_constant_override("separation", 10)
+	srv_card.add_child(srv_h)
 
-	var btn_row := HBoxContainer.new()
-	btn_row.add_theme_constant_override("separation", 12)
-	v.add_child(btn_row)
+	var srv_lbl := Label.new()
+	srv_lbl.text = "SERVEUR :"
+	srv_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	srv_lbl.add_theme_font_size_override("font_size", 11)
+	srv_lbl.add_theme_color_override("font_color", LuzorTheme.COL_MUTED)
+	srv_h.add_child(srv_lbl)
 
-	var go_lan := LuzorTheme.make_primary_cta("OUVRIR LE MULTIJOUEUR LAN", Vector2(260, 44), 12)
-	go_lan.pressed.connect(_switch_page.bind(Page.LAN, true))
-	btn_row.add_child(go_lan)
+	online_url_edit = LineEdit.new()
+	online_url_edit.text = GameState.online_server_url
+	online_url_edit.placeholder_text = "ws://127.0.0.1:8765  ou  wss://votre-vps/luzor-ws"
+	online_url_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	online_url_edit.custom_minimum_size = Vector2(0, 36)
+	online_url_edit.add_theme_font_size_override("font_size", 12)
+	online_url_edit.add_theme_color_override("font_color", Color.WHITE)
+	online_url_edit.add_theme_stylebox_override("normal", LuzorTheme.make_glass_panel(false, 0.35, 8, 8))
+	online_url_edit.add_theme_stylebox_override("focus", LuzorTheme.make_glass_panel(true, 0.50, 8, 8))
+	srv_h.add_child(online_url_edit)
 
-	var go_local := LuzorTheme.make_glass_button("JOUER SUR UN PC (1–4J)", Vector2(200, 44), 12)
-	go_local.pressed.connect(_switch_page.bind(Page.RACE_SETUP, true))
-	btn_row.add_child(go_local)
+	var conn_b := LuzorTheme.make_glass_button("CONNECTER / ACTUALISER", Vector2(205, 36), 11)
+	conn_b.pressed.connect(_on_online_connect_pressed)
+	srv_h.add_child(conn_b)
 
-	var go_back := LuzorTheme.make_glass_button("RETOUR", Vector2(120, 44), 12)
-	go_back.pressed.connect(_switch_page.bind(Page.HOME, true))
-	btn_row.add_child(go_back)
+	# Row 2: Join by Room Code
+	var code_h := HBoxContainer.new()
+	code_h.add_theme_constant_override("separation", 10)
+	srv_h.add_child(code_h)
+
+	online_code_edit = LineEdit.new()
+	online_code_edit.placeholder_text = "CODE SALON"
+	online_code_edit.max_length = 8
+	online_code_edit.custom_minimum_size = Vector2(130, 36)
+	online_code_edit.add_theme_font_size_override("font_size", 12)
+	online_code_edit.add_theme_color_override("font_color", Color.WHITE)
+	online_code_edit.add_theme_stylebox_override("normal", LuzorTheme.make_glass_panel(false, 0.35, 8, 8))
+	online_code_edit.add_theme_stylebox_override("focus", LuzorTheme.make_glass_panel(true, 0.50, 8, 8))
+	code_h.add_child(online_code_edit)
+
+	var join_code_b := LuzorTheme.make_glass_button("REJOINDRE CODE", Vector2(145, 36), 11)
+	join_code_b.pressed.connect(_on_online_join_code_pressed)
+	code_h.add_child(join_code_b)
+
+	# Public Rooms Card
+	var list_card := PanelContainer.new()
+	list_card.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	list_card.add_theme_stylebox_override("panel", LuzorTheme.make_glass_panel(false, 0.50, 14, 22))
+	main_v.add_child(list_card)
+
+	var lv := VBoxContainer.new()
+	lv.add_theme_constant_override("separation", 10)
+	list_card.add_child(lv)
+
+	var sub := Label.new()
+	sub.text = "SALONS PUBLICS EN LIGNE"
+	sub.add_theme_font_size_override("font_size", 11)
+	sub.add_theme_color_override("font_color", LuzorTheme.COL_MUTED)
+	lv.add_child(sub)
+	lv.add_child(LuzorTheme.make_hairline())
+
+	var sc := ScrollContainer.new()
+	sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	lv.add_child(sc)
+
+	online_rooms_list = VBoxContainer.new()
+	online_rooms_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	online_rooms_list.add_theme_constant_override("separation", 8)
+	sc.add_child(online_rooms_list)
+
+	# Bottom Bar
+	var b_bar := HBoxContainer.new()
+	b_bar.add_theme_constant_override("separation", 12)
+	main_v.add_child(b_bar)
+
+	var back_b := LuzorTheme.make_glass_button("←  ACCUEIL", Vector2(150, 44), 12)
+	back_b.pressed.connect(_switch_page.bind(Page.HOME, true))
+	b_bar.add_child(back_b)
+
+	var sp_o := Control.new(); sp_o.size_flags_horizontal = Control.SIZE_EXPAND_FILL; b_bar.add_child(sp_o)
+
+	var priv_b := LuzorTheme.make_glass_button("CRÉER SALON PRIVÉ (CODE)", Vector2(220, 44), 11)
+	priv_b.pressed.connect(_on_online_create_room.bind(false))
+	b_bar.add_child(priv_b)
+
+	var pub_b := LuzorTheme.make_primary_cta("CRÉER UN SALON PUBLIC", Vector2(240, 46), 12)
+	pub_b.pressed.connect(_on_online_create_room.bind(true))
+	b_bar.add_child(pub_b)
 
 	return root
 
@@ -1965,11 +2041,18 @@ func _switch_page(page: Page, play_sound: bool = true) -> void:
 	frosted_bg.visible = (page == Page.CAREER or page == Page.CIRCUITS or page == Page.RACE_SETUP or page == Page.LAN or page == Page.ONLINE or page == Page.PROFILE or page == Page.SETTINGS)
 
 	if page == Page.LAN:
-		if not NetworkManager.is_lan_active:
+		if not NetworkManager.is_multiplayer_active():
 			NetworkManager.start_lan_discovery()
 		_refresh_lan_page()
 	elif not return_to_lan:
 		NetworkManager.stop_lan_discovery()
+	if page == Page.ONLINE:
+		if NetworkManager.is_online_active:
+			_switch_page(Page.LAN, false)
+			return
+		_on_online_rooms_updated([])
+		if NetworkManager.is_online_connected:
+			NetworkManager.request_online_rooms()
 
 	if page == Page.GARAGE:
 		preview_car_id = GameState.equipped_car_id
@@ -2986,6 +3069,7 @@ func _build_page_lan() -> Control:
 	tit.add_theme_font_size_override("font_size", 22)
 	tit.add_theme_color_override("font_color", Color.WHITE)
 	hdr.add_child(tit)
+	lan_title_lbl = tit
 
 	lan_status_lbl = Label.new()
 	lan_status_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -3237,6 +3321,10 @@ func _build_page_lan() -> Control:
 func _connect_network_signals() -> void:
 	if not NetworkManager.lan_hosts_updated.is_connected(_on_lan_hosts_updated):
 		NetworkManager.lan_hosts_updated.connect(_on_lan_hosts_updated)
+	if not NetworkManager.online_rooms_updated.is_connected(_on_online_rooms_updated):
+		NetworkManager.online_rooms_updated.connect(_on_online_rooms_updated)
+	if not NetworkManager.online_status_changed.is_connected(_on_online_status_changed):
+		NetworkManager.online_status_changed.connect(_on_online_status_changed)
 	if not NetworkManager.lobby_updated.is_connected(_on_lan_lobby_updated):
 		NetworkManager.lobby_updated.connect(_on_lan_lobby_updated)
 	if not NetworkManager.connected_to_lobby.is_connected(_on_lan_connected_to_lobby):
@@ -3252,11 +3340,16 @@ func _connect_network_signals() -> void:
 func _refresh_lan_page() -> void:
 	if lan_browser_view == null or lan_lobby_view == null or lan_vehicles_view == null:
 		return
-	var in_lobby := NetworkManager.is_lan_active
+	var in_lobby := NetworkManager.is_multiplayer_active()
 	var step_str := str(NetworkManager.session_config.get("step", "LOBBY"))
 	lan_browser_view.visible = not in_lobby
 	lan_lobby_view.visible = in_lobby and (step_str != "VEHICLES")
 	lan_vehicles_view.visible = in_lobby and (step_str == "VEHICLES")
+	if lan_title_lbl:
+		if NetworkManager.is_online_active:
+			lan_title_lbl.text = "MULTIJOUEUR EN LIGNE  •  CODE : %s" % NetworkManager.online_room_code
+		else:
+			lan_title_lbl.text = "MULTIJOUEUR PC À PC (LAN)"
 	if not in_lobby:
 		_on_lan_hosts_updated(NetworkManager.get_discovered_hosts_list())
 		call_deferred("_focus_first_button_in", lan_browser_view)
@@ -3360,14 +3453,22 @@ func _on_lan_join_pressed(ip: String, port: int) -> void:
 
 func _on_lan_connected_to_lobby() -> void:
 	_play_ui_sfx(SFX_CONFIRM)
-	if lan_status_lbl:
-		lan_status_lbl.text = "Connecté au salon LAN"
+	if NetworkManager.is_online_active:
+		if current_page != Page.LAN:
+			_switch_page(Page.LAN, false)
+		if lan_status_lbl:
+			lan_status_lbl.text = "Salon Online %s • Ping %d ms" % [NetworkManager.online_room_code, NetworkManager.online_ping_ms]
+	else:
+		if lan_status_lbl:
+			lan_status_lbl.text = "Connecté au salon LAN"
 	_refresh_lan_page()
 
 
 func _on_lan_error(reason: String) -> void:
 	if lan_status_lbl:
 		lan_status_lbl.text = reason
+	if online_status_lbl:
+		online_status_lbl.text = reason
 	NetworkManager.start_lan_discovery()
 	_refresh_lan_page()
 
@@ -3375,6 +3476,8 @@ func _on_lan_error(reason: String) -> void:
 func _on_lan_host_disconnected(reason: String) -> void:
 	if lan_status_lbl:
 		lan_status_lbl.text = reason
+	if online_status_lbl:
+		online_status_lbl.text = reason
 	NetworkManager.start_lan_discovery()
 	_refresh_lan_page()
 
@@ -3392,7 +3495,7 @@ func _on_lan_lobby_updated(p_dict: Dictionary, cfg: Dictionary) -> void:
 	if lan_players_list == null:
 		return
 	var step_str := str(cfg.get("step", "LOBBY"))
-	if lan_lobby_view and lan_vehicles_view and NetworkManager.is_lan_active:
+	if lan_lobby_view and lan_vehicles_view and NetworkManager.is_multiplayer_active():
 		lan_browser_view.visible = false
 		lan_lobby_view.visible = (step_str != "VEHICLES")
 		lan_vehicles_view.visible = (step_str == "VEHICLES")
@@ -3554,3 +3657,82 @@ func _on_lan_launch_pressed() -> void:
 func _on_lan_race_launch() -> void:
 	if not is_loading_race:
 		_launch_race_with_loader()
+
+
+func _on_online_connect_pressed() -> void:
+	_play_ui_sfx(SFX_CLICK)
+	var u := online_url_edit.text.strip_edges() if online_url_edit else GameState.online_server_url
+	if online_status_lbl:
+		online_status_lbl.text = "Connexion à %s..." % u
+	NetworkManager.connect_online_server(u)
+
+
+func _on_online_join_code_pressed() -> void:
+	_play_ui_sfx(SFX_CONFIRM)
+	if online_url_edit:
+		GameState.online_server_url = online_url_edit.text.strip_edges()
+	var code := online_code_edit.text.strip_edges().to_upper() if online_code_edit else ""
+	if online_status_lbl:
+		online_status_lbl.text = "Connexion au salon %s..." % code
+	NetworkManager.join_online_room(code)
+
+
+func _on_online_create_room(is_public: bool) -> void:
+	_play_ui_sfx(SFX_CONFIRM)
+	if online_url_edit:
+		GameState.online_server_url = online_url_edit.text.strip_edges()
+	if online_status_lbl:
+		online_status_lbl.text = "Création du salon en ligne..."
+	NetworkManager.create_online_room(is_public)
+
+
+func _on_online_status_changed(connected: bool, ping_ms: int, room_code: String) -> void:
+	if online_status_lbl:
+		if connected:
+			var p_str := ("%d ms" % ping_ms) if ping_ms > 0 else "sync..."
+			online_status_lbl.text = "Serveur Online connecté  •  Ping : %s" % p_str
+			online_status_lbl.add_theme_color_override("font_color", LuzorTheme.COL_ACCENT)
+		else:
+			online_status_lbl.text = "Déconnecté — Cliquez sur CONNECTER pour joindre le serveur"
+			online_status_lbl.add_theme_color_override("font_color", LuzorTheme.COL_MUTED)
+	if NetworkManager.is_online_active and lan_status_lbl and room_code != "":
+		lan_status_lbl.text = "Salon Online %s  •  Ping : %d ms" % [room_code, ping_ms]
+
+
+func _on_online_rooms_updated(rooms: Array) -> void:
+	if online_rooms_list == null:
+		return
+	for ch in online_rooms_list.get_children():
+		ch.queue_free()
+	if rooms.is_empty():
+		var emp := Label.new()
+		emp.text = "Aucun salon public en attente.\nCliquez sur « CONNECTER / ACTUALISER » (serveur local ou VPS) puis sur « CRÉER UN SALON PUBLIC » ou entrez un code."
+		emp.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		emp.add_theme_font_size_override("font_size", 13)
+		emp.add_theme_color_override("font_color", LuzorTheme.COL_MUTED)
+		online_rooms_list.add_child(emp)
+		return
+	for r in rooms:
+		var rc := PanelContainer.new()
+		rc.add_theme_stylebox_override("panel", LuzorTheme.make_glass_panel(false, 0.42, 10, 12))
+		online_rooms_list.add_child(rc)
+		var rh := HBoxContainer.new()
+		rh.add_theme_constant_override("separation", 12)
+		rc.add_child(rh)
+		var iv := VBoxContainer.new()
+		iv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		rh.add_child(iv)
+		var hn := Label.new()
+		hn.text = "SALON DE %s  •  CODE %s" % [str(r.get("host_name", "Hôte")).to_upper(), str(r.get("code", ""))]
+		hn.add_theme_font_size_override("font_size", 14)
+		hn.add_theme_color_override("font_color", Color.WHITE)
+		iv.add_child(hn)
+		var tspec: Dictionary = TrackDatabase.get_track(str(r.get("track_id", "douala_port")))
+		var hs := Label.new()
+		hs.text = "%s  •  %d / %d joueurs" % [str(tspec["name"]), int(r.get("players", 1)), int(r.get("max_players", 6))]
+		hs.add_theme_font_size_override("font_size", 11)
+		hs.add_theme_color_override("font_color", LuzorTheme.COL_MUTED)
+		iv.add_child(hs)
+		var jb := LuzorTheme.make_primary_cta("REJOINDRE", Vector2(138, 36), 11)
+		jb.pressed.connect(func(): NetworkManager.join_online_room(str(r.get("code", ""))))
+		rh.add_child(jb)

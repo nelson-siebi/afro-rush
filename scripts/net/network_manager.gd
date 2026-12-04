@@ -9,6 +9,8 @@ const BROADCAST_INTERVAL: float = 0.60
 const HOST_EXPIRE_SEC: float = 3.5
 
 signal lan_hosts_updated(hosts: Array)
+signal online_rooms_updated(rooms: Array)
+signal online_status_changed(connected: bool, ping_ms: int, room_code: String)
 signal lobby_updated(players: Dictionary, session_cfg: Dictionary)
 signal connected_to_lobby()
 signal connection_error(reason: String)
@@ -20,6 +22,11 @@ signal remote_weapon_received(peer_id: int, weapon_type: String, origin: Vector3
 signal remote_sticker_received(peer_id: int, player_name: String, sticker_text: String)
 
 var is_lan_active: bool = false
+var is_online_active: bool = false
+var is_online_connected: bool = false
+var online_room_code: String = ""
+var online_peer_id: int = 0
+var online_ping_ms: int = 0
 var is_host: bool = false
 var in_race: bool = false
 
@@ -42,6 +49,10 @@ var _udp_broadcaster: PacketPeerUDP = null
 var _udp_listener: PacketPeerUDP = null
 var _broadcast_timer: float = 0.0
 var _discovery_active: bool = false
+var _ws: WebSocketPeer = null
+var _ws_pending_action: Dictionary = {}
+var _ws_ping_timer: float = 0.0
+var _ws_was_open: bool = false
 
 
 func _ready() -> void:
@@ -91,6 +102,50 @@ func _process(delta: float) -> void:
 
 		if changed:
 			emit_signal("lan_hosts_updated", get_discovered_hosts_list())
+
+	# 3. Online WebSocket Relay Poll + RTT Ping Measurement
+	if _ws != null:
+		_ws.poll()
+		var st := _ws.get_ready_state()
+		if st == WebSocketPeer.STATE_OPEN:
+			if not _ws_was_open:
+				_ws_was_open = true
+				is_online_connected = true
+				emit_signal("online_status_changed", true, online_ping_ms, online_room_code)
+				_send_ws_json({"type": "PING", "t_client": Time.get_ticks_msec()})
+				if not _ws_pending_action.is_empty():
+					var act := _ws_pending_action
+					_ws_pending_action = {}
+					_send_ws_json(act)
+				else:
+					request_online_rooms()
+			_ws_ping_timer += delta
+			if _ws_ping_timer >= 3.0:
+				_ws_ping_timer = 0.0
+				_send_ws_json({"type": "PING", "t_client": Time.get_ticks_msec()})
+			while _ws.get_available_packet_count() > 0:
+				var pkt := _ws.get_packet()
+				var parsed = JSON.parse_string(pkt.get_string_from_utf8())
+				if parsed is Dictionary:
+					_handle_ws_packet(parsed)
+		elif st == WebSocketPeer.STATE_CLOSED:
+			var was_in_room := is_online_active
+			var was_racing := in_race
+			_ws = null
+			_ws_was_open = false
+			is_online_connected = false
+			is_online_active = false
+			online_room_code = ""
+			online_peer_id = 0
+			is_host = false
+			in_race = false
+			players.clear()
+			emit_signal("online_status_changed", false, 0, "")
+			if was_in_room:
+				emit_signal("host_disconnected", "Connexion au serveur Online perdue." if was_racing else "Déconnecté du serveur Online.")
+			elif not _ws_pending_action.is_empty():
+				_ws_pending_action = {}
+				emit_signal("connection_error", "Impossible de joindre le serveur Online (%s)." % GameState.online_server_url)
 
 
 func start_lan_discovery() -> void:
@@ -176,7 +231,175 @@ func join_lan_game(host_ip: String, port: int = GAME_PORT) -> bool:
 	return true
 
 
+func is_multiplayer_active() -> bool:
+	return is_lan_active or is_online_active
+
+
+func connect_online_server(url: String = "") -> void:
+	var target := url.strip_edges()
+	if target != "":
+		GameState.online_server_url = target
+		GameState.save_profile()
+	else:
+		target = GameState.online_server_url
+	if _ws != null:
+		_ws.close()
+		_ws = null
+	_ws_was_open = false
+	is_online_connected = false
+	online_ping_ms = 0
+	_ws = WebSocketPeer.new()
+	var err := _ws.connect_to_url(target)
+	if err != OK:
+		_ws = null
+		emit_signal("connection_error", "URL serveur invalide (%s)." % target)
+		emit_signal("online_status_changed", false, 0, "")
+
+
+func disconnect_online_server() -> void:
+	leave_session(false)
+	if _ws != null:
+		_ws.close()
+		_ws = null
+	_ws_was_open = false
+	is_online_connected = false
+	emit_signal("online_status_changed", false, 0, "")
+
+
+func request_online_rooms() -> void:
+	if _ws != null and is_online_connected:
+		_send_ws_json({"type": "LIST_ROOMS"})
+
+
+func create_online_room(is_public: bool = true) -> void:
+	var cfg := {
+		"track_id": GameState.selected_track_id,
+		"time_of_day": GameState.selected_time_of_day,
+		"laps": GameState.custom_laps,
+		"powerups": GameState.custom_powerups_enabled,
+		"ai_count": mini(GameState.custom_ai_count, 4),
+		"ai_diff": GameState.custom_ai_difficulty,
+	}
+	var act := {
+		"type": "CREATE_ROOM",
+		"is_public": is_public,
+		"player": _make_local_player_dict(0),
+		"config": cfg,
+	}
+	if _ws != null and is_online_connected:
+		_send_ws_json(act)
+	else:
+		_ws_pending_action = act
+		connect_online_server(GameState.online_server_url)
+
+
+func join_online_room(code: String) -> void:
+	var cleaned := code.strip_edges().to_upper()
+	if cleaned == "":
+		emit_signal("connection_error", "Entrez un code de salon valide.")
+		return
+	var act := {
+		"type": "JOIN_ROOM",
+		"code": cleaned,
+		"player": _make_local_player_dict(1),
+	}
+	if _ws != null and is_online_connected:
+		_send_ws_json(act)
+	else:
+		_ws_pending_action = act
+		connect_online_server(GameState.online_server_url)
+
+
+func _send_ws_json(d: Dictionary) -> void:
+	if _ws != null and _ws.get_ready_state() == WebSocketPeer.STATE_OPEN:
+		_ws.send_text(JSON.stringify(d))
+
+
+func _handle_ws_packet(msg: Dictionary) -> void:
+	var t := str(msg.get("type", ""))
+	match t:
+		"PONG":
+			var t0 := int(msg.get("t_client", 0))
+			if t0 > 0:
+				online_ping_ms = maxi(1, int(Time.get_ticks_msec() - t0))
+				emit_signal("online_status_changed", true, online_ping_ms, online_room_code)
+		"ROOMS_LIST":
+			var arr: Array = msg.get("rooms", [])
+			emit_signal("online_rooms_updated", arr)
+		"ERROR":
+			emit_signal("connection_error", str(msg.get("reason", "Erreur serveur Online.")))
+		"JOINED":
+			is_lan_active = false
+			is_online_active = true
+			online_room_code = str(msg.get("code", ""))
+			online_peer_id = int(msg.get("peer_id", 1))
+			is_host = bool(msg.get("is_host", false))
+			in_race = false
+			emit_signal("online_status_changed", true, online_ping_ms, online_room_code)
+			emit_signal("connected_to_lobby")
+		"LOBBY_UPDATE":
+			var raw_p: Dictionary = msg.get("players", {})
+			var new_p: Dictionary = {}
+			for k in raw_p.keys():
+				new_p[int(k)] = raw_p[k]
+			players = new_p
+			var cfg: Dictionary = msg.get("config", {})
+			if not cfg.is_empty():
+				session_config = cfg
+			emit_signal("lobby_updated", players, session_config)
+		"HOST_DISCONNECTED":
+			var was_r := in_race
+			leave_session(false)
+			emit_signal("host_disconnected", str(msg.get("reason", "L'hôte a quitté le salon Online." if not was_r else "L'hôte a quitté la course Online.")))
+		"PLAYER_LEFT":
+			var pid := int(msg.get("peer_id", 0))
+			var pname := str(msg.get("name", "Pilote"))
+			players.erase(pid)
+			if in_race:
+				emit_signal("player_left_race", pid, pname)
+			else:
+				emit_signal("lobby_updated", players, session_config)
+		"RACE_LAUNCH":
+			in_race = true
+			GameState.game_mode = "ONLINE"
+			GameState.selected_track_id = str(session_config.get("track_id", "douala_port"))
+			GameState.selected_time_of_day = str(session_config.get("time_of_day", "DAY"))
+			GameState.custom_laps = int(session_config.get("laps", 3))
+			GameState.custom_powerups_enabled = bool(session_config.get("powerups", true))
+			GameState.custom_ai_count = int(session_config.get("ai_count", 2))
+			GameState.custom_ai_difficulty = str(session_config.get("ai_diff", "NORMAL"))
+			emit_signal("race_launch_requested")
+		"CAR_STATE":
+			var pid := int(msg.get("peer_id", 0))
+			if pid != 0 and pid != online_peer_id:
+				var p_arr: Array = msg.get("pos", [0.0, 0.0, 0.0])
+				var vpos := Vector3(float(p_arr[0]), float(p_arr[1]), float(p_arr[2])) if p_arr.size() >= 3 else Vector3.ZERO
+				emit_signal("remote_state_received", pid, {
+					"pos": vpos,
+					"yaw": float(msg.get("yaw", 0.0)),
+					"speed": float(msg.get("speed", 0.0)),
+					"steer": float(msg.get("steer", 0.0)),
+					"drifting": bool(msg.get("drifting", false)),
+					"hp": float(msg.get("hp", 100.0)),
+					"shield": bool(msg.get("shield", false)),
+					"nitro": bool(msg.get("nitro", false)),
+					"lap": int(msg.get("lap", 1)),
+				})
+		"WEAPON":
+			var pid := int(msg.get("peer_id", 0))
+			if pid != 0 and pid != online_peer_id:
+				var o_arr: Array = msg.get("origin", [0.0, 0.0, 0.0])
+				var vorig := Vector3(float(o_arr[0]), float(o_arr[1]), float(o_arr[2])) if o_arr.size() >= 3 else Vector3.ZERO
+				emit_signal("remote_weapon_received", pid, str(msg.get("weapon_type", "")), vorig, bool(msg.get("is_rear", false)))
+		"STICKER":
+			var pid := int(msg.get("peer_id", 0))
+			if pid != 0 and pid != online_peer_id:
+				emit_signal("remote_sticker_received", pid, str(msg.get("name", "Pilote")), str(msg.get("text", "")))
+
+
 func leave_session(notify_menu: bool = true) -> void:
+	if is_online_active and _ws != null and is_online_connected:
+		_send_ws_json({"type": "LEAVE_ROOM"})
 	if _udp_broadcaster != null:
 		_udp_broadcaster.close()
 		_udp_broadcaster = null
@@ -184,15 +407,19 @@ func leave_session(notify_menu: bool = true) -> void:
 		multiplayer.multiplayer_peer.close()
 		multiplayer.multiplayer_peer = null
 	is_lan_active = false
+	is_online_active = false
+	online_room_code = ""
+	online_peer_id = 0
 	is_host = false
 	in_race = false
 	players.clear()
+	emit_signal("online_status_changed", is_online_connected, online_ping_ms, "")
 	if notify_menu:
 		emit_signal("lobby_updated", players, session_config)
 
 
 func update_host_config(track_id: String, tod: String, laps: int, powerups: bool, ai_count: int, ai_diff: String) -> void:
-	if not is_host or not is_lan_active:
+	if not is_host or not is_multiplayer_active():
 		return
 	session_config["track_id"] = track_id
 	session_config["time_of_day"] = tod
@@ -200,21 +427,32 @@ func update_host_config(track_id: String, tod: String, laps: int, powerups: bool
 	session_config["powerups"] = powerups
 	session_config["ai_count"] = ai_count
 	session_config["ai_diff"] = ai_diff
-	_sync_lobby_to_all()
+	if is_online_active:
+		_send_ws_json({"type": "HOST_CONFIG", "config": session_config})
+	else:
+		_sync_lobby_to_all()
 
 
 func host_set_lobby_step(step_name: String) -> void:
-	if not is_host or not is_lan_active:
+	if not is_host or not is_multiplayer_active():
 		return
 	session_config["step"] = step_name
-	_sync_lobby_to_all()
+	if is_online_active:
+		_send_ws_json({"type": "HOST_STEP", "step": step_name})
+	else:
+		_sync_lobby_to_all()
 
 
 func update_my_car(car_id: String) -> void:
-	if not is_lan_active or multiplayer.multiplayer_peer == null:
+	if not is_multiplayer_active():
 		return
 	var col := GameState.get_car_color(car_id)
 	var col_arr := [col.r, col.g, col.b]
+	if is_online_active:
+		_send_ws_json({"type": "UPDATE_CAR", "car_id": car_id, "color": col_arr})
+		return
+	if multiplayer.multiplayer_peer == null:
+		return
 	if is_host:
 		if players.has(1):
 			players[1]["car_id"] = car_id
@@ -225,14 +463,19 @@ func update_my_car(car_id: String) -> void:
 
 
 func host_start_race() -> void:
-	if not is_host or not is_lan_active:
+	if not is_host or not is_multiplayer_active():
 		return
 	in_race = true
+	if is_online_active:
+		_send_ws_json({"type": "START_RACE"})
+		return
 	_send_lan_beacon() # Advertise IN_RACE so new browsers hide this lobby
 	_rpc_start_race.rpc(session_config)
 
 
 func get_my_peer_id() -> int:
+	if is_online_active:
+		return online_peer_id
 	if not is_lan_active or multiplayer.multiplayer_peer == null:
 		return 1
 	return multiplayer.get_unique_id()
@@ -246,19 +489,50 @@ func get_my_spawn_slot() -> int:
 
 
 func send_local_car_state(pos: Vector3, yaw: float, spd: float, steer: float, drifting: bool, hp: float, shield_on: bool, nitro_on: bool, lap: int) -> void:
-	if not is_lan_active or not in_race or multiplayer.multiplayer_peer == null:
+	if not in_race or not is_multiplayer_active():
+		return
+	if is_online_active:
+		_send_ws_json({
+			"type": "CAR_STATE",
+			"pos": [snappedf(pos.x, 0.02), snappedf(pos.y, 0.02), snappedf(pos.z, 0.02)],
+			"yaw": snappedf(yaw, 0.005),
+			"speed": snappedf(spd, 0.05),
+			"steer": snappedf(steer, 0.02),
+			"drifting": drifting,
+			"hp": snappedf(hp, 0.5),
+			"shield": shield_on,
+			"nitro": nitro_on,
+			"lap": lap,
+		})
+		return
+	if multiplayer.multiplayer_peer == null:
 		return
 	_rpc_car_state.rpc(pos, yaw, spd, steer, drifting, hp, shield_on, nitro_on, lap)
 
 
 func send_local_weapon_event(weapon_type: String, origin: Vector3, is_rear: bool) -> void:
-	if not is_lan_active or not in_race or multiplayer.multiplayer_peer == null:
+	if not in_race or not is_multiplayer_active():
+		return
+	if is_online_active:
+		_send_ws_json({
+			"type": "WEAPON",
+			"weapon_type": weapon_type,
+			"origin": [snappedf(origin.x, 0.05), snappedf(origin.y, 0.05), snappedf(origin.z, 0.05)],
+			"is_rear": is_rear,
+		})
+		return
+	if multiplayer.multiplayer_peer == null:
 		return
 	_rpc_weapon_event.rpc(weapon_type, origin, is_rear)
 
 
 func send_local_sticker(sticker_text: String) -> void:
-	if not is_lan_active or not in_race or multiplayer.multiplayer_peer == null:
+	if not in_race or not is_multiplayer_active():
+		return
+	if is_online_active:
+		_send_ws_json({"type": "STICKER", "name": GameState.player_name, "text": sticker_text})
+		return
+	if multiplayer.multiplayer_peer == null:
 		return
 	_rpc_sticker.rpc(GameState.player_name, sticker_text)
 

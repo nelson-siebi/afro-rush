@@ -141,7 +141,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _physics_process(delta: float) -> void:
 	if player and track and track.path:
-		if GameState.game_mode == "LAN" and NetworkManager.is_lan_active and not race_is_finished:
+		if (GameState.game_mode == "LAN" or GameState.game_mode == "ONLINE") and NetworkManager.is_multiplayer_active() and not race_is_finished:
 			net_sync_timer += delta
 			if net_sync_timer >= 0.04:
 				net_sync_timer = 0.0
@@ -451,9 +451,9 @@ func _spawn_racers() -> void:
 	if GameState.game_mode == "SPLIT_SCREEN":
 		player.driver_tag = "J1"
 	add_child(player)
-	var use_multi_grid := (GameState.game_mode == "LAN" or GameState.game_mode == "SPLIT_SCREEN")
+	var use_multi_grid := (GameState.game_mode == "LAN" or GameState.game_mode == "ONLINE" or GameState.game_mode == "SPLIT_SCREEN")
 	var grid_arr: Array[Transform3D] = track.multi_spawn_transforms if use_multi_grid else track.spawn_transforms
-	var my_slot := NetworkManager.get_my_spawn_slot() if (GameState.game_mode == "LAN" and NetworkManager.is_lan_active) else 0
+	var my_slot := NetworkManager.get_my_spawn_slot() if ((GameState.game_mode == "LAN" or GameState.game_mode == "ONLINE") and NetworkManager.is_multiplayer_active()) else 0
 	player.set_spawn_transform(grid_arr[clampi(my_slot, 0, grid_arr.size() - 1)])
 	if not track.enable_powerups:
 		player.powerup_slots = ["", "", ""]
@@ -491,7 +491,7 @@ func _spawn_racers() -> void:
 		add_child(boss)
 		boss.setup(track.path, track.spawn_transforms[1], 3.4, b_spec["color"], str(ev.get("boss_name", "BOSS")), player)
 		rivals.append(boss)
-	elif GameState.game_mode == "LAN" and NetworkManager.is_lan_active:
+	elif (GameState.game_mode == "LAN" or GameState.game_mode == "ONLINE") and NetworkManager.is_multiplayer_active():
 		# PC-to-PC LAN Race: Spawn all remote peers side-by-side on Front Grid + Configurable AI Rivals!
 		var my_id := NetworkManager.get_my_peer_id()
 		for pid in NetworkManager.players.keys():
@@ -647,6 +647,7 @@ func _spawn_racers() -> void:
 		player.stats_updated.connect(hud.update_hud)
 	hud.resume_requested.connect(_on_hud_resume)
 	hud.restart_requested.connect(_on_hud_restart)
+	hud.garage_requested.connect(_on_hud_garage)
 	hud.menu_requested.connect(_on_hud_menu)
 	hud.sticker_selected.connect(_on_local_sticker_selected)
 
@@ -682,10 +683,19 @@ func _on_hud_restart() -> void:
 	get_tree().reload_current_scene()
 
 
+func _on_hud_garage() -> void:
+	get_tree().paused = false
+	if NetworkManager.is_lan_active or NetworkManager.is_online_active:
+		NetworkManager.leave_session(false)
+	GameState.pending_menu_page = "garage"
+	get_tree().change_scene_to_file("res://scenes/menu.tscn")
+
+
 func _on_hud_menu() -> void:
 	get_tree().paused = false
-	if NetworkManager.is_lan_active:
+	if NetworkManager.is_lan_active or NetworkManager.is_online_active:
 		NetworkManager.leave_session(false)
+	GameState.pending_menu_page = ""
 	get_tree().change_scene_to_file("res://scenes/menu.tscn")
 
 
@@ -711,7 +721,7 @@ func _on_local_sticker_selected(sticker_text: String) -> void:
 		countdown_sfx.play()
 	if hud:
 		hud.show_sticker_toast(GameState.player_name, sticker_text)
-	if GameState.game_mode == "LAN" and NetworkManager.is_lan_active:
+	if (GameState.game_mode == "LAN" or GameState.game_mode == "ONLINE") and NetworkManager.is_multiplayer_active():
 		NetworkManager.send_local_sticker(sticker_text)
 
 
@@ -1068,7 +1078,7 @@ func _run_blur_start_countdown() -> void:
 # ==============================================================================
 
 func _on_shockwave(caster: Node3D) -> void:
-	if caster == player and GameState.game_mode == "LAN" and NetworkManager.is_lan_active:
+	if caster == player and (GameState.game_mode == "LAN" or GameState.game_mode == "ONLINE") and NetworkManager.is_multiplayer_active():
 		NetworkManager.send_local_weapon_event("SHOCKWAVE", caster.global_position, false)
 	var origin := caster.global_position
 
