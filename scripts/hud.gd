@@ -21,6 +21,9 @@ signal sticker_selected(sticker_text: String)
 
 var pause_overlay: ColorRect
 var results_overlay: ColorRect
+var pause_first_btn: Button
+var results_first_btn: Button
+var sticker_first_btn: Button
 var sticker_wheel_root: Control
 var sticker_mute_btn: Button
 var sticker_toast_panel: PanelContainer
@@ -578,6 +581,7 @@ func _build_pause_and_results_overlays() -> void:
 	var b_res := _make_overlay_btn("▶  REPRENDRE", Color(0.14, 0.88, 0.48))
 	b_res.pressed.connect(emit_signal.bind("resume_requested"))
 	pv.add_child(b_res)
+	pause_first_btn = b_res
 
 	var b_rst := _make_overlay_btn("↻  RECOMMENCER", Color(1.0, 0.52, 0.12))
 	b_rst.pressed.connect(emit_signal.bind("restart_requested"))
@@ -647,6 +651,7 @@ func _build_pause_and_results_overlays() -> void:
 	b_rematch.custom_minimum_size = Vector2(200, 50)
 	b_rematch.pressed.connect(emit_signal.bind("restart_requested"))
 	rb_row.add_child(b_rematch)
+	results_first_btn = b_rematch
 
 	var b_garage := _make_overlay_btn("GARAGE / MENU", Color(0.14, 0.84, 0.48))
 	b_garage.custom_minimum_size = Vector2(210, 50)
@@ -657,12 +662,18 @@ func _build_pause_and_results_overlays() -> void:
 func set_pause_visible(vis: bool) -> void:
 	if pause_overlay:
 		pause_overlay.visible = vis
+		if vis and pause_first_btn:
+			pause_first_btn.call_deferred("grab_focus")
 
 
 func _unhandled_input(event: InputEvent) -> void:
 	if pause_overlay and pause_overlay.visible:
-		if (event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE) or (event is InputEventJoypadButton and event.pressed and (event as InputEventJoypadButton).button_index == JOY_BUTTON_START):
+		if (event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE) or (event is InputEventJoypadButton and event.pressed and ((event as InputEventJoypadButton).button_index == JOY_BUTTON_START or (event as InputEventJoypadButton).button_index == JOY_BUTTON_B)):
 			emit_signal("resume_requested")
+			get_viewport().set_input_as_handled()
+	elif sticker_wheel_root and sticker_wheel_root.visible:
+		if event is InputEventJoypadButton and event.pressed and (event as InputEventJoypadButton).button_index == JOY_BUTTON_B:
+			toggle_sticker_wheel(0)
 			get_viewport().set_input_as_handled()
 
 
@@ -698,6 +709,8 @@ func show_results(rank: int, total: int, time_sec: float, rewards: Dictionary, c
 		extra_lines.append("PASSAGE AU NIVEAU %d (+500 PIÈCES)" % int(rewards.get("new_level", 1)))
 	res_level_lbl.text = "\n".join(extra_lines)
 	results_overlay.visible = true
+	if results_first_btn:
+		results_first_btn.call_deferred("grab_focus")
 
 
 func set_countdown_text(txt: String, col: Color = Color(1.0, 0.85, 0.25)) -> void:
@@ -877,6 +890,8 @@ func _build_sticker_wheel_and_tutorial() -> void:
 		b.position = center_pt + Vector2(cos(ang) * radius_x - btn_w * 0.5, sin(ang) * radius_y - btn_h * 0.5)
 		b.pressed.connect(trigger_sticker_by_index.bind(i))
 		hub.add_child(b)
+		if i == 0:
+			sticker_first_btn = b
 
 	sticker_mute_btn = LuzorTheme.make_glass_button("", Vector2(190, 32), 10)
 	sticker_mute_btn.position = Vector2(125, 360)
@@ -960,6 +975,8 @@ func toggle_sticker_wheel(force_state: int = -1) -> void:
 		sticker_wheel_root.visible = true
 	else:
 		sticker_wheel_root.visible = not sticker_wheel_root.visible
+	if sticker_wheel_root.visible and sticker_first_btn:
+		sticker_first_btn.call_deferred("grab_focus")
 
 
 func trigger_sticker_by_index(idx: int) -> void:

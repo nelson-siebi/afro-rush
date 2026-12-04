@@ -65,6 +65,7 @@ static func make_primary_cta(txt: String, min_sz: Vector2 = Vector2(280, 52), fo
 	btn.add_theme_color_override("font_color", Color(0.04, 0.05, 0.07))
 	btn.add_theme_color_override("font_hover_color", Color(0.02, 0.03, 0.05))
 	btn.add_theme_color_override("font_pressed_color", Color(0.02, 0.03, 0.05))
+	btn.add_theme_color_override("font_focus_color", Color(0.02, 0.03, 0.05))
 	var n := StyleBoxFlat.new()
 	n.bg_color = Color(0.95, 0.96, 0.98, 0.98)
 	n.set_corner_radius_all(8)
@@ -102,12 +103,14 @@ static func set_glass_button_active(btn: Button, active: bool) -> void:
 		btn.add_theme_color_override("font_color", Color(0.05, 0.06, 0.09))
 		btn.add_theme_color_override("font_hover_color", Color(0.03, 0.04, 0.06))
 		btn.add_theme_color_override("font_pressed_color", Color(0.03, 0.04, 0.06))
+		btn.add_theme_color_override("font_focus_color", Color(0.03, 0.04, 0.06))
 	else:
 		n.bg_color = Color(1.0, 1.0, 1.0, 0.05)
 		n.border_color = Color(1.0, 1.0, 1.0, 0.09)
 		btn.add_theme_color_override("font_color", Color(0.84, 0.88, 0.93))
 		btn.add_theme_color_override("font_hover_color", Color.WHITE)
 		btn.add_theme_color_override("font_pressed_color", Color.WHITE)
+		btn.add_theme_color_override("font_focus_color", Color.WHITE)
 	var h := n.duplicate() as StyleBoxFlat
 	h.bg_color = Color(1.0, 1.0, 1.0, 1.0) if active else Color(1.0, 1.0, 1.0, 0.12)
 	h.border_color = Color(1.0, 1.0, 1.0, 0.0) if active else Color(1.0, 1.0, 1.0, 0.22)
@@ -127,6 +130,7 @@ static func make_nav_tab(txt: String) -> Button:
 	var btn := Button.new()
 	btn.text = txt
 	btn.custom_minimum_size = Vector2(118, 38)
+	btn.focus_mode = Control.FOCUS_NONE
 	btn.add_theme_font_size_override("font_size", 13)
 	set_nav_tab_active(btn, false)
 	return btn
@@ -154,18 +158,28 @@ static func make_slider(initial_val: float) -> HSlider:
 	sl.max_value = 1.0
 	sl.step = 0.05
 	sl.value = initial_val
-	sl.custom_minimum_size = Vector2(240, 24)
+	sl.custom_minimum_size = Vector2(240, 26)
 	var rail := StyleBoxFlat.new()
-	rail.bg_color = Color(1.0, 1.0, 1.0, 0.12)
-	rail.set_corner_radius_all(3)
-	rail.content_margin_top = 3
-	rail.content_margin_bottom = 3
+	rail.bg_color = Color(1.0, 1.0, 1.0, 0.14)
+	rail.set_corner_radius_all(4)
+	rail.content_margin_top = 4
+	rail.content_margin_bottom = 4
 	var fill := StyleBoxFlat.new()
 	fill.bg_color = COL_ACCENT
-	fill.set_corner_radius_all(3)
+	fill.set_corner_radius_all(4)
+	var fill_hi := StyleBoxFlat.new()
+	fill_hi.bg_color = Color(0.96, 0.98, 1.0, 0.96)
+	fill_hi.set_corner_radius_all(4)
 	sl.add_theme_stylebox_override("slider", rail)
 	sl.add_theme_stylebox_override("grabber_area", fill)
-	sl.add_theme_stylebox_override("grabber_area_highlight", fill)
+	sl.add_theme_stylebox_override("grabber_area_highlight", fill_hi)
+	sl.focus_entered.connect(func():
+		rail.border_color = Color(1.0, 1.0, 1.0, 0.78)
+		rail.set_border_width_all(1)
+	)
+	sl.focus_exited.connect(func():
+		rail.set_border_width_all(0)
+	)
 	return sl
 
 

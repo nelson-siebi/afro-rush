@@ -17,6 +17,7 @@ var selected_track_id: String = "douala_port"
 var selected_time_of_day: String = "DAY" # "DAY" or "NIGHT"
 var game_mode: String = "QUICK_RACE" # "QUICK_RACE", "CAREER", "TIME_TRIAL", "SPLIT_SCREEN"
 var local_player_count: int = 1 # 1, 2, 3, or 4 local players!
+var solo_lan_device: String = "AUTO" # "AUTO", "KB1", "JOY0".."JOY3"
 var player_devices: Array[String] = ["KB1", "KB2", "JOY0", "JOY1"] # KB1, KB2, JOY0..JOY3
 var player_car_ids: Array[String] = ["kora_swift", "kora_thunder_v8", "neon_kaze_spectre", "vantor_gt_s"]
 var custom_ai_count: int = 5 # 0 (Sans IA), 2, 4, 5
@@ -500,6 +501,15 @@ func auto_assign_devices() -> void:
 	save_profile()
 
 
+func cycle_solo_lan_device() -> void:
+	var pool: Array[String] = ["AUTO", "KB1"]
+	for pid in Input.get_connected_joypads():
+		pool.append("JOY%d" % pid)
+	var cur := pool.find(solo_lan_device)
+	solo_lan_device = pool[(cur + 1) % pool.size()]
+	save_profile()
+
+
 func get_active_controls_summary() -> String:
 	if game_mode == "SPLIT_SCREEN" and local_player_count >= 2:
 		var parts: Array[String] = []
@@ -508,6 +518,8 @@ func get_active_controls_summary() -> String:
 			parts.append("J%d: %s" % [i + 1, device_display_name(d)])
 		return "%d JOUEURS  •  %s" % [local_player_count, " | ".join(parts)]
 	var pads := Input.get_connected_joypads().size()
+	if solo_lan_device != "AUTO":
+		return "1 JOUEUR  •  %s" % device_display_name(solo_lan_device).to_upper()
 	return "1 JOUEUR  •  %s" % ("MANETTE 1 + CLAVIER" if pads > 0 else "CLAVIER (MANETTE AUTO)")
 
 

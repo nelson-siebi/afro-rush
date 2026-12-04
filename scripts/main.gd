@@ -436,7 +436,7 @@ func _spawn_racers() -> void:
 	player.name = "PlayerCar"
 	player.player_index = 0
 	player.split_screen_mode = (GameState.game_mode == "SPLIT_SCREEN")
-	player.input_device = GameState.player_devices[0] if player.split_screen_mode else "AUTO"
+	player.input_device = GameState.player_devices[0] if player.split_screen_mode else GameState.solo_lan_device
 	player.total_laps = race_laps
 	player.track_curve = track.path.curve
 	player.track_ref = track
@@ -998,6 +998,37 @@ func _on_player_race_finished() -> void:
 
 func _run_blur_start_countdown() -> void:
 	track.set_gantry_lights(3)
+	if not capture_preview_mode and capture_shot_path == "" and capture_aerial_path == "" and GameState.game_mode != "SPLIT_SCREEN" and is_instance_valid(player) and player.camera and track and track.path:
+		var t_spec: Dictionary = TrackDatabase.get_track(GameState.selected_track_id)
+		var curve := track.path.curve
+		var start_xf := curve.sample_baked_with_rotation(TrackBuilder.START_LINE_OFFSET + 8.0, true)
+		var fwd := -start_xf.basis.z.normalized()
+		var right := fwd.cross(Vector3.UP).normalized()
+		var fly_cam := Camera3D.new()
+		fly_cam.fov = 56.0
+		fly_cam.far = 1600.0
+		add_child(fly_cam)
+		var cam_start := start_xf.origin + right * 7.5 + fwd * 14.0 + Vector3(0.0, 6.2, 0.0)
+		var cam_end := player.camera.global_position
+		var look_start := player.global_position + fwd * 4.0 + Vector3(0.0, 0.9, 0.0)
+		var look_end := player.global_position - player.global_transform.basis.z * 6.0 + Vector3(0.0, 0.85, 0.0)
+		fly_cam.global_position = cam_start
+		fly_cam.look_at(look_start, Vector3.UP)
+		fly_cam.current = true
+		hud.set_countdown_text(str(t_spec.get("name", "LUZOR")).to_upper(), Color(0.95, 0.97, 1.0))
+		var fly_elapsed := 0.0
+		var fly_dur := 1.15
+		while fly_elapsed < fly_dur and is_inside_tree():
+			await get_tree().process_frame
+			fly_elapsed += get_process_delta_time()
+			var u := smoothstep(0.0, 1.0, clampf(fly_elapsed / fly_dur, 0.0, 1.0))
+			fly_cam.global_position = cam_start.lerp(cam_end, u)
+			fly_cam.look_at(look_start.lerp(look_end, u), Vector3.UP)
+		if is_instance_valid(player) and player.camera:
+			player.camera.current = true
+		if is_instance_valid(fly_cam):
+			fly_cam.queue_free()
+
 	hud.set_countdown_text("3", Color(1.0, 0.25, 0.20))
 	countdown_sfx.pitch_scale = 0.85
 	countdown_sfx.play()
