@@ -915,13 +915,16 @@ func _build_savanna_mesas() -> void:
 		var p2 := xf2.origin + xf2.basis * Vector3(lat2, 0.0, 0.0)
 		if p2.distance_to(path.curve.get_closest_point(p2)) < track_width * 0.65:
 			continue
-		if tree_scene and j % 2 == 0:
-			var tr: Node3D = tree_scene.instantiate()
-			tr.position = Vector3(p2.x, -0.1, p2.z)
-			tr.rotation.y = rng.randf_range(0, TAU)
-			var sc := rng.randf_range(1.1, 1.8)
-			tr.scale = Vector3.ONE * sc
-			add_child(tr)
+		if j % 2 == 0:
+			if tree_scene:
+				var tr: Node3D = tree_scene.instantiate()
+				tr.position = Vector3(p2.x, -0.1, p2.z)
+				tr.rotation.y = rng.randf_range(0, TAU)
+				var sc := rng.randf_range(1.1, 1.8)
+				tr.scale = Vector3.ONE * sc
+				add_child(tr)
+			else:
+				_spawn_procedural_savanna_tree(Vector3(p2.x, 0.0, p2.z), rng.randf_range(0.95, 1.45), rng.randf_range(0, TAU))
 		elif boulder_scene:
 			var br: Node3D = boulder_scene.instantiate()
 			br.position = Vector3(p2.x, -0.1, p2.z)
@@ -929,6 +932,42 @@ func _build_savanna_mesas() -> void:
 			var sc := rng.randf_range(1.6, 3.8)
 			br.scale = Vector3.ONE * sc
 			add_child(br)
+
+
+func _spawn_procedural_savanna_tree(pos: Vector3, sc: float, yaw: float) -> void:
+	var tr := Node3D.new()
+	tr.position = pos
+	tr.rotation.y = yaw
+	tr.scale = Vector3.ONE * sc
+
+	var bark := StandardMaterial3D.new()
+	bark.albedo_color = Color(0.28, 0.19, 0.12)
+	bark.roughness = 0.90
+	var trunk := MeshInstance3D.new()
+	var tm := CylinderMesh.new()
+	tm.top_radius = 0.24
+	tm.bottom_radius = 0.42
+	tm.height = 4.6
+	trunk.mesh = tm
+	trunk.position = Vector3(0, 2.3, 0)
+	trunk.material_override = bark
+	tr.add_child(trunk)
+
+	var leaf := StandardMaterial3D.new()
+	leaf.albedo_color = Color(0.24, 0.38, 0.14)
+	leaf.roughness = 0.85
+	for off: Vector3 in [Vector3(0, 4.9, 0), Vector3(-1.4, 4.4, 0.6), Vector3(1.3, 4.5, -0.5)]:
+		var crown := MeshInstance3D.new()
+		var cm := CylinderMesh.new()
+		cm.top_radius = 2.6 if off.x == 0.0 else 1.8
+		cm.bottom_radius = 1.6 if off.x == 0.0 else 1.1
+		cm.height = 1.1
+		cm.radial_segments = 10
+		crown.mesh = cm
+		crown.position = off
+		crown.material_override = leaf
+		tr.add_child(crown)
+	add_child(tr)
 
 
 func get_split_island_half_width(offset: float) -> float:

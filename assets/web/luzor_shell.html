@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+	<title>LUZOR — Nelsius Studio</title>
+	<style>
+		* { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; }
+		html, body {
+			width: 100%; height: 100%; overflow: hidden;
+			background: #05070b; color: #f4f7fb;
+			font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+			touch-action: none;
+		}
+		#canvas { display: block; width: 100%; height: 100%; outline: none; }
+		#luzor-loader {
+			position: fixed; inset: 0; z-index: 20;
+			display: flex; align-items: center; justify-content: center;
+			background: radial-gradient(circle at 50% 35%, rgba(34, 230, 74, 0.12), transparent 55%),
+			            linear-gradient(180deg, #070a10 0%, #030407 100%);
+			transition: opacity 0.45s ease;
+		}
+		#luzor-loader.fade-out { opacity: 0; pointer-events: none; }
+		.card {
+			width: min(560px, 90vw);
+			padding: 34px 32px;
+			border-radius: 16px;
+			background: rgba(14, 18, 26, 0.78);
+			border: 1px solid rgba(255, 255, 255, 0.12);
+			box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65);
+			backdrop-filter: blur(18px);
+		}
+		.kicker {
+			font-size: 11px; font-weight: 700; letter-spacing: 0.24em;
+			color: #22e64a; text-transform: uppercase; margin-bottom: 10px;
+		}
+		.brand-row { display: flex; align-items: center; gap: 16px; margin-bottom: 20px; }
+		.brand-row img { width: 54px; height: 54px; object-fit: contain; border-radius: 10px; }
+		.title { font-size: 32px; font-weight: 800; letter-spacing: 0.12em; color: #ffffff; }
+		.sub { font-size: 12px; color: #96a2b4; margin-top: 2px; }
+		.bar-wrap {
+			width: 100%; height: 8px; border-radius: 99px;
+			background: rgba(255, 255, 255, 0.10); overflow: hidden; margin: 14px 0 10px;
+		}
+		.bar-fill {
+			width: 4%; height: 100%; border-radius: 99px;
+			background: linear-gradient(90deg, #18c93c, #64ff88);
+			transition: width 0.18s ease-out;
+		}
+		.status-row {
+			display: flex; justify-content: space-between; align-items: center;
+			font-size: 12px; color: #c7d0de; margin-bottom: 16px;
+		}
+		.tip {
+			padding-top: 14px; border-top: 1px solid rgba(255, 255, 255, 0.08);
+			font-size: 12px; color: #8c98ab; line-height: 1.45;
+		}
+		#err-box {
+			display: none; margin-top: 12px; padding: 10px 12px; border-radius: 8px;
+			background: rgba(255, 65, 65, 0.15); border: 1px solid rgba(255, 85, 85, 0.45);
+			color: #ff9c9c; font-size: 12px;
+		}
+	</style>
+	$GODOT_HEAD_INCLUDE
+</head>
+<body>
+	<canvas id="canvas"></canvas>
+
+	<div id="luzor-loader">
+		<div class="card">
+			<div class="kicker">NELSIUS STUDIO</div>
+			<div class="brand-row">
+				<img src="index.icon.png" alt="LUZOR">
+				<div>
+					<div class="title">LUZOR</div>
+					<div class="sub">Arcade Combat Racing • PC, Web &amp; Mobile</div>
+				</div>
+			</div>
+			<div class="bar-wrap"><div class="bar-fill" id="bar-fill"></div></div>
+			<div class="status-row">
+				<span id="status-txt">Initialisation du moteur 3D...</span>
+				<span id="pct-txt">0%</span>
+			</div>
+			<div class="tip" id="tip-txt">ASTUCE : Appuyez sur V (ou B Manette) pour parer une orbe en tir arrière.</div>
+			<div id="err-box"></div>
+		</div>
+	</div>
+
+	<script src="$GODOT_URL"></script>
+	<script>
+		(function () {
+			const tips = [
+				"ASTUCE : Appuyez sur V (ou B Manette) pour parer une orbe en tir arrière.",
+				"ASTUCE : Maintenez ESPACE (ou A Manette) en virage pour déraper et charger votre Nitro.",
+				"ASTUCE : Le mode En Ligne relie PC Windows, Navigateur Web et Mobile dans le même salon.",
+				"ASTUCE : Le Bouclier vous protège des ondes de choc et des mines pendant 5 secondes."
+			];
+			let tipIdx = 0;
+			const tipEl = document.getElementById("tip-txt");
+			const tipTimer = setInterval(() => {
+				tipIdx = (tipIdx + 1) % tips.length;
+				if (tipEl) tipEl.textContent = tips[tipIdx];
+			}, 3200);
+
+			const bar = document.getElementById("bar-fill");
+			const statusTxt = document.getElementById("status-txt");
+			const pctTxt = document.getElementById("pct-txt");
+			const loader = document.getElementById("luzor-loader");
+			const errBox = document.getElementById("err-box");
+
+			const engine = new Engine($GODOT_CONFIG);
+			engine.startGame({
+				onProgress: function (current, total) {
+					if (total > 0) {
+						const pct = Math.min(100, Math.round((current / total) * 100));
+						const curMb = (current / 1048576).toFixed(1);
+						const totMb = (total / 1048576).toFixed(1);
+						bar.style.width = pct + "%";
+						pctTxt.textContent = pct + "%";
+						statusTxt.textContent = "Téléchargement du circuit... (" + curMb + " / " + totMb + " Mo)";
+					} else {
+						statusTxt.textContent = "Démarrage de LUZOR...";
+					}
+				}
+			}).then(() => {
+				clearInterval(tipTimer);
+				bar.style.width = "100%";
+				pctTxt.textContent = "100%";
+				statusTxt.textContent = "Prêt !";
+				loader.classList.add("fade-out");
+				setTimeout(() => loader.remove(), 500);
+			}).catch((err) => {
+				clearInterval(tipTimer);
+				errBox.style.display = "block";
+				errBox.textContent = "Erreur de chargement : " + (err && err.message ? err.message : err);
+			});
+		})();
+	</script>
+</body>
+</html>
