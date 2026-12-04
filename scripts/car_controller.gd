@@ -143,6 +143,17 @@ var prev_boost_down: bool = false
 var prev_cycle_down: bool = false
 var prev_discard_down: bool = false
 var prev_slot_keys: Array[bool] = [false, false, false]
+var touch_input: Dictionary = {
+	"gas": false,
+	"brake": false,
+	"left": false,
+	"right": false,
+	"drift": false,
+	"fire": false,
+	"rear_fire": false,
+	"boost": false,
+	"cycle": false,
+}
 var current_gear_label: String = "N"
 var current_rpm_norm: float = 0.22
 var locked_rival: Node3D = null
@@ -367,6 +378,18 @@ func _read_simultaneous_inputs() -> Dictionary:
 		k_boost = Input.is_key_pressed(GameState.get_key_binding(prefix + "boost"))
 		k_cycle = Input.is_key_pressed(GameState.get_key_binding(prefix + "cycle"))
 		k_disc = Input.is_key_pressed(GameState.get_key_binding(prefix + "discard"))
+
+	# Merge Mobile / Web Touchscreen Controls seamlessly!
+	if not split_screen_mode:
+		k_gas = k_gas or bool(touch_input.get("gas", false))
+		k_brk = k_brk or bool(touch_input.get("brake", false))
+		k_left = k_left or bool(touch_input.get("left", false))
+		k_right = k_right or bool(touch_input.get("right", false))
+		k_drift = k_drift or bool(touch_input.get("drift", false))
+		k_fire = k_fire or bool(touch_input.get("fire", false))
+		k_rear = k_rear or bool(touch_input.get("rear_fire", false))
+		k_boost = k_boost or bool(touch_input.get("boost", false))
+		k_cycle = k_cycle or bool(touch_input.get("cycle", false))
 
 	# In 1-Player AUTO mode, keep convenient Arrow/WASD/Mouse fallbacks so AZERTY, QWERTY & Arrows all work out of the box!
 	if dev == "AUTO" and not split_screen_mode:

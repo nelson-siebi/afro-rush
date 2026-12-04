@@ -650,6 +650,7 @@ func _spawn_racers() -> void:
 		hud.bind_mirror_and_minimap(get_world_3d(), player.mirror_camera, track.path.curve, player, rivals, rem_arr)
 		player.stats_updated.connect(hud.update_hud)
 	hud.resume_requested.connect(_on_hud_resume)
+	hud.pause_requested.connect(_on_hud_pause)
 	hud.restart_requested.connect(_on_hud_restart)
 	hud.garage_requested.connect(_on_hud_garage)
 	hud.menu_requested.connect(_on_hud_menu)
@@ -665,6 +666,14 @@ func _on_hud_resume() -> void:
 	get_tree().paused = false
 	if hud:
 		hud.set_pause_visible(false)
+
+
+func _on_hud_pause() -> void:
+	if race_is_finished or hud == null:
+		return
+	var next_p := not get_tree().paused
+	get_tree().paused = next_p
+	hud.set_pause_visible(next_p)
 
 
 func _on_in_race_joy_changed(device: int, connected: bool) -> void:

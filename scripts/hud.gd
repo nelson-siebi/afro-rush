@@ -15,6 +15,7 @@ const STICKERS: Array[String] = [
 ]
 
 signal resume_requested()
+signal pause_requested()
 signal restart_requested()
 signal garage_requested()
 signal menu_requested()
@@ -26,6 +27,7 @@ var pause_first_btn: Button
 var results_first_btn: Button
 var sticker_first_btn: Button
 var sticker_wheel_root: Control
+var touch_controls_root: Control
 var sticker_mute_btn: Button
 var sticker_toast_panel: PanelContainer
 var sticker_toast_lbl: Label
@@ -538,9 +540,11 @@ void fragment() {
 	ctrl.text = "ZQSD/Flèches : Conduire • Espace : Drift • E : Pouvoir • V : Tir Arrière • Shift : Nitro • T : Réactions"
 	ctrl.add_theme_font_size_override("font_size", 11)
 	ctrl.add_theme_color_override("font_color", Color(0.90, 0.94, 0.98, 0.72))
+	ctrl.visible = not (DisplayServer.is_touchscreen_available() or OS.has_feature("mobile") or ("--touch-ui" in (OS.get_cmdline_args() + OS.get_cmdline_user_args())))
 	add_child(ctrl)
 
 	_build_sticker_wheel_and_tutorial()
+	_build_mobile_touch_controls()
 	_build_pause_and_results_overlays()
 
 
@@ -548,6 +552,93 @@ func _make_overlay_btn(txt: String, col: Color) -> Button:
 	if col.g > 0.65:
 		return LuzorTheme.make_primary_cta(txt, Vector2(280, 46), 14)
 	return LuzorTheme.make_glass_button(txt, Vector2(280, 44), 13)
+
+
+func _build_mobile_touch_controls() -> void:
+	var cli := OS.get_cmdline_args() + OS.get_cmdline_user_args()
+	var show_touch := DisplayServer.is_touchscreen_available() or OS.has_feature("mobile") or ("--touch-ui" in cli)
+
+	touch_controls_root = Control.new()
+	touch_controls_root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	touch_controls_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	touch_controls_root.visible = show_touch
+	add_child(touch_controls_root)
+
+	# Bottom-Left: Steering (Left / Right) + Drift above
+	var left_wrap := VBoxContainer.new()
+	left_wrap.anchor_left = 0.0; left_wrap.anchor_right = 0.0
+	left_wrap.anchor_top = 1.0; left_wrap.anchor_bottom = 1.0
+	left_wrap.offset_left = 26; left_wrap.offset_right = 230
+	left_wrap.offset_top = -176; left_wrap.offset_bottom = -28
+	left_wrap.add_theme_constant_override("separation", 10)
+	touch_controls_root.add_child(left_wrap)
+
+	var b_drift := _make_touch_btn("DRIFT", Vector2(198, 46), "drift")
+	left_wrap.add_child(b_drift)
+
+	var steer_row := HBoxContainer.new()
+	steer_row.add_theme_constant_override("separation", 10)
+	left_wrap.add_child(steer_row)
+	steer_row.add_child(_make_touch_btn("◀", Vector2(94, 84), "left", 24))
+	steer_row.add_child(_make_touch_btn("▶", Vector2(94, 84), "right", 24))
+
+	# Bottom-Right: Powerups (Rear / Fire / Nitro) + Pedals (Brake / Gas)
+	var right_wrap := VBoxContainer.new()
+	right_wrap.anchor_left = 1.0; right_wrap.anchor_right = 1.0
+	right_wrap.anchor_top = 1.0; right_wrap.anchor_bottom = 1.0
+	right_wrap.offset_left = -318; right_wrap.offset_right = -26
+	right_wrap.offset_top = -176; right_wrap.offset_bottom = -28
+	right_wrap.add_theme_constant_override("separation", 10)
+	touch_controls_root.add_child(right_wrap)
+
+	var act_row := HBoxContainer.new()
+	act_row.add_theme_constant_override("separation", 8)
+	right_wrap.add_child(act_row)
+	act_row.add_child(_make_touch_btn("TIR AR.", Vector2(88, 46), "rear_fire", 11))
+	act_row.add_child(_make_touch_btn("POUVOIR", Vector2(98, 46), "fire", 11))
+	act_row.add_child(_make_touch_btn("NITRO", Vector2(86, 46), "boost", 11))
+
+	var ped_row := HBoxContainer.new()
+	ped_row.add_theme_constant_override("separation", 10)
+	right_wrap.add_child(ped_row)
+	ped_row.add_child(_make_touch_btn("FREIN", Vector2(92, 84), "brake", 13))
+	var b_gas := _make_touch_btn("GAZ", Vector2(186, 84), "gas", 18)
+	LuzorTheme.set_glass_button_active(b_gas, true)
+	ped_row.add_child(b_gas)
+
+	# Top-Left Quick Touch Buttons: Pause & Stickers
+	var top_touch := HBoxContainer.new()
+	top_touch.offset_left = 28; top_touch.offset_top = 132
+	top_touch.add_theme_constant_override("separation", 8)
+	touch_controls_root.add_child(top_touch)
+
+	var b_pause := LuzorTheme.make_glass_button("PAUSE", Vector2(80, 34), 11)
+	b_pause.focus_mode = Control.FOCUS_NONE
+	b_pause.pressed.connect(emit_signal.bind("pause_requested"))
+	top_touch.add_child(b_pause)
+
+	var b_react := LuzorTheme.make_glass_button("RÉACT.", Vector2(80, 34), 11)
+	b_react.focus_mode = Control.FOCUS_NONE
+	b_react.pressed.connect(toggle_sticker_wheel)
+	top_touch.add_child(b_react)
+
+
+func _make_touch_btn(txt: String, sz: Vector2, input_key: String, font_sz: int = 13) -> Button:
+	var b := LuzorTheme.make_glass_button(txt, sz, font_sz)
+	var st := LuzorTheme.make_glass_panel(false, 0.62, 10, 4)
+	var st_p := LuzorTheme.make_glass_panel(true, 0.78, 10, 4)
+	b.add_theme_stylebox_override("normal", st)
+	b.add_theme_stylebox_override("hover", st)
+	b.add_theme_stylebox_override("pressed", st_p)
+	b.focus_mode = Control.FOCUS_NONE
+	b.button_down.connect(_set_touch_input.bind(input_key, true))
+	b.button_up.connect(_set_touch_input.bind(input_key, false))
+	return b
+
+
+func _set_touch_input(key: String, pressed: bool) -> void:
+	if is_instance_valid(player_node) and "touch_input" in player_node:
+		player_node.touch_input[key] = pressed
 
 
 func _build_pause_and_results_overlays() -> void:

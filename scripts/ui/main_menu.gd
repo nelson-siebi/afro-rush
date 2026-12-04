@@ -905,7 +905,7 @@ func _build_page_online() -> Control:
 
 	online_url_edit = LineEdit.new()
 	online_url_edit.text = GameState.online_server_url
-	online_url_edit.placeholder_text = "ws://127.0.0.1:8765  ou  wss://votre-vps/luzor-ws"
+	online_url_edit.placeholder_text = "wss://luzor.izyboost.site/ws  ou  ws://127.0.0.1:8765"
 	online_url_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	online_url_edit.custom_minimum_size = Vector2(0, 36)
 	online_url_edit.add_theme_font_size_override("font_size", 12)
